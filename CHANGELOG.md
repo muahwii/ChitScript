@@ -1,4 +1,7 @@
-﻿## v1.8.2
+﻿## v1.8.3
+- **Parser Accuracy (CS030):** Normalized line endings so Lua block comments (--[[...]]) and long strings ([[...]]) are stripped cleanly before block-depth analysis.
+
+## v1.8.2
 - **Parser Accuracy (`CS030` & `CS045`):** Stripped Lua block comments (`--[[...]]`) and long strings (`[[...]]`) before block-depth analysis (`CS030`), and matched explicit `.omwscripts` entry contexts before flagging `CS045` `require()` mismatches.
 ## v1.8.1
 - **Documentation:** Updated `README.md` Key Features to highlight Smart Diagnostics, Before/After diff preview modal, and Modlist Health Score.
