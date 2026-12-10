@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.20.1"
+APP_NAME, APP_VERSION = "ChitScript", "1.21.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -204,10 +204,10 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
                             out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
                         for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
-                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig"}:
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","bindKeyCommand"}:
                                 out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v1.27.0 API docs."))
-                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig"} and not any("I.OpenMWNative.version" in ln for ln in lines):
-                                req_v = 6 if nm in ("getPluginConfig", "setPluginConfig") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3))
+                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","bindKeyCommand"} and not any("I.OpenMWNative.version" in ln for ln in lines):
+                                req_v = 6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3))
                                 out.append(Finding("WARN", "CS072", mod, str(fp), idx+1, f"I.OpenMWNative.{nm} requires SDK v{req_v}+ without version check.", f"Check '(I.OpenMWNative.version or 0) >= {req_v}' first."))
                     m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', code)
                     if m_req and "pcall" not in code:
@@ -240,7 +240,7 @@ def auto_fix_line(rule_id: str, line: str) -> Optional[str]:
         k, v = [p.strip() for p in line.split("=", 1)]
         kl = k.lower()
         ranges = {"visible": (0, 1, 1), "mini": (0, 1, 0), "showeventtoast": (0, 1, 1), "theme": (0, 4, 0), "corner": (0, 3, 0)}
-        defs = {"keytoggle": "0x76", "keytheme": "0x77", "keycorner": "0x78", "keymini": "0x79"}
+        defs = {"keytoggle": "0x76", "keytheme": "0x77", "keycorner": "0x78", "keymini": "0x79", "bindkey": "0x0"}
         if kl in ranges:
             lo, hi, dflt = ranges[kl]
             val = max(lo, min(hi, int(v))) if re.fullmatch(r"-?\d+", v) else dflt
@@ -787,7 +787,7 @@ def audit_overlay_ini(ini_path: Path, mod_name: str = "OpenMW_NativeLoader") -> 
             lo, hi = ranges[kl]
             if not re.fullmatch(r"-?\d+", v) or not (lo <= int(v) <= hi):
                 out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' outside valid range {lo}..{hi}.", f"Set {k} to an integer between {lo} and {hi}."))
-        elif kl in hex_keys:
+        elif kl == "bindkey":`n            if not re.fullmatch(r"0x(?:0|[0-9A-Fa-f]{1,2})", v):`n                out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be 0x0 or a 2-digit hex virtual-key code.", "Set bindKey=0x0 (disabled) or e.g. 0x70 (F1)."))`n        elif kl == "bindkey":`n            if not re.fullmatch(r"0x(?:0|[0-9A-Fa-f]{1,2})", v):`n                out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be 0x0 or a 2-digit hex virtual-key code.", "Set bindKey=0x0 (disabled) or e.g. 0x70 (F1)."))`n        elif kl in hex_keys:
             if not re.fullmatch(r"0x[0-9A-Fa-f]{2}", v):
                 out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be a hex virtual-key code (e.g. 0x76).", "Use 0xXX hex format (F7=0x76 .. F10=0x79)."))
         elif kl in ("widgetmax", "widgetmax2"):

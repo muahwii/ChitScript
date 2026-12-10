@@ -10,13 +10,13 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 
 * **Silent UTF-8 BOM Encoding Fixes:** Detects and strips UTF-8 Byte Order Marks in `.lua`, `.yaml` (`l10n`), and `.omwscripts` files in UTF-8 No-BOM.
 * **`openmw.cfg` & Master Dependency Auditing:** Flags missing `data=` folders, missing BSAs, duplicate or missing `content=` plugins, unreferenced `.omwscripts`, and out-of-order plugin masters with one-click auto-fixes.
-* **OpenMW 0.49–0.51+ & `OpenMW_NativeLoader` Lua Auditing:** Validates OpenMW Lua API signatures, handler casing, `GLOBAL` vs. `PLAYER`/`LOCAL` `require()` contexts, and all 35 `I.OpenMWNative` methods.
+* **OpenMW 0.49–0.51+ & `OpenMW_NativeLoader` Lua Auditing:** Validates OpenMW Lua API signatures, handler casing, `GLOBAL` vs. `PLAYER`/`LOCAL` `require()` contexts, and all 36 `I.OpenMWNative` methods.
 * **VFS Override, `openmw.log` & Savegame Inspection:** Tracks VFS file overrides, pinpoints `openmw.log` script/plugin errors, and checks `.omwsave` plugin dependencies.
 * **Built-In UTF-8 No-BOM Editor & Batch Auto-Fixer:** Jump directly to flagged lines, apply automated fixes with `.bak` backups, and export `.txt` / `.json` / `.csv` audit reports.
 
 ---
 
-## Audit Rule Reference (v1.20.1)
+## Audit Rule Reference (v1.21.0)
 
 | Rule | Severity | Description | Auto-Fix |
 | :--- | :--- | :--- | :--- |
@@ -42,7 +42,7 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 | **`CS051`** | `INFO` | Empty `data=` directory with no files | Manual |
 | **`CS060`** | `ERROR` | Plugin master loaded below dependent plugin in `openmw.cfg` | Reorders master above |
 | **`CS070`** | `WARN` | Unguarded `I.OpenMWNative` call without `if I.OpenMWNative` check | Manual |
-| **`CS071`** | `ERROR` | Unknown `I.OpenMWNative.<method>` name (validates all 35 SDK v6 methods) | Manual |
+| **`CS071`** | `ERROR` | Unknown `I.OpenMWNative.<method>` name (validates all 36 SDK v6 methods) | Manual |
 | **`CS072`** | `WARN` | `getPluginValue` (SDK v3+) or `sendPluginCommand` (SDK v4+) used without `I.OpenMWNative.version` check | Manual |
 | **CS073** | WARN | OpenMWNative_PluginEvent or OpenMWNative_SendCommand used without SDK v5+ version check | Manual |
 | **CS074** | WARN | Invalid value, range, or hex virtual key in OpenMW_Plugins\overlay_config.ini | Clamps / resets value |
@@ -54,7 +54,7 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 ## Quick Start
 
 ### Option A: Windows Standalone Executable (No Python Required)
-1. Download `ChitScript-v1.20.1-Win64.zip` from [Releases](https://github.com).
+1. Download `ChitScript-v1.21.0-Win64.zip` from [Releases](https://github.com).
 2. Extract anywhere and run **`ChitScript.exe`**.
 3. Select your **Mods Folder** (and optionally your **`openmw.cfg`**) and click **Scan**.
 
