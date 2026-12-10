@@ -112,7 +112,7 @@ def _open_overlay_customizer(parent, status_var):
         ("visible", cur.get("visible", "1")), ("mini", cur.get("mini", "0")), ("showEventToast", cur.get("showEventToast", "1")),
         ("theme", cur.get("theme", "0")), ("corner", cur.get("corner", "0")),
         ("keyToggle", cur.get("keyToggle", "0x76")), ("keyTheme", cur.get("keyTheme", "0x77")),
-        ("keyCorner", cur.get("keyCorner", "0x78")), ("keyMini", cur.get("keyMini", "0x79")),
+        ("keyCorner", cur.get("keyCorner", "0x78")), ("keyMini", cur.get("keyMini", "0x79")), ("keyRecord", cur.get("keyRecord", "0x7A")),
         ("widgetKey", cur.get("widgetKey", "customPluginLastReply")), ("widgetLabel", cur.get("widgetLabel", "Plugin")), ("widgetMax", cur.get("widgetMax", "0")),
         ("bindKey", cur.get("bindKey", "0x0")), ("bindCmd", cur.get("bindCmd", "")),
     ]
@@ -343,6 +343,10 @@ def launch_app(def_mods: str, def_cfg: str):
         findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree(); status.set(f"Self-check complete ({len(res)} result(s))")
     ttk.Button(d_grp, text="Verify NativeLoader Install", command=_verify_nat).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Overlay Config...", command=lambda: _open_overlay_customizer(root, status)).pack(side="left", padx=(6, 0))
+    def _scan_tel():
+        if sp := filedialog.askopenfilename(title="Select overlay_telemetry.csv", filetypes=[("Overlay Telemetry CSV", "*.csv")]):
+            res = analyze_overlay_telemetry(Path(sp)); findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree(); status.set(f"Analyzed telemetry: {Path(sp).name}")
+    ttk.Button(d_grp, text="Analyze Telemetry (.csv)...", command=_scan_tel).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
     def _export_vfs():
         sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)

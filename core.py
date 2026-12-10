@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.21.3"
+APP_NAME, APP_VERSION = "ChitScript", "1.22.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -240,7 +240,7 @@ def auto_fix_line(rule_id: str, line: str) -> Optional[str]:
         k, v = [p.strip() for p in line.split("=", 1)]
         kl = k.lower()
         ranges = {"visible": (0, 1, 1), "mini": (0, 1, 0), "showeventtoast": (0, 1, 1), "theme": (0, 4, 0), "corner": (0, 3, 0)}
-        defs = {"keytoggle": "0x76", "keytheme": "0x77", "keycorner": "0x78", "keymini": "0x79", "bindkey": "0x0"}
+        defs = {"keytoggle": "0x76", "keytheme": "0x77", "keycorner": "0x78", "keymini": "0x79", "keyrecord": "0x7A", "bindkey": "0x0"}
         if kl in ranges:
             lo, hi, dflt = ranges[kl]
             val = max(lo, min(hi, int(v))) if re.fullmatch(r"-?\d+", v) else dflt
@@ -774,7 +774,7 @@ def audit_overlay_ini(ini_path: Path, mod_name: str = "OpenMW_NativeLoader") -> 
     if not ini_path.is_file(): return out
     sp = str(ini_path)
     ranges = {"visible": (0, 1), "mini": (0, 1), "showeventtoast": (0, 1), "theme": (0, 4), "corner": (0, 3)}
-    hex_keys = {"keytoggle", "keytheme", "keycorner", "keymini"}
+    hex_keys = {"keytoggle", "keytheme", "keycorner", "keymini", "keyrecord"}
     for idx, raw in enumerate(ini_path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
         ln = raw.strip()
         if not ln or ln.startswith((";", "#")): continue
@@ -790,9 +790,7 @@ def audit_overlay_ini(ini_path: Path, mod_name: str = "OpenMW_NativeLoader") -> 
         elif kl == "bindkey":
             if not re.fullmatch(r"0x(?:0|[0-9A-Fa-f]{1,2})", v):
                 out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be 0x0 or a 2-digit hex virtual-key code.", "Set bindKey=0x0 (disabled) or e.g. 0x70 (F1)."))
-        elif kl in hex_keys:
-            if not re.fullmatch(r"0x(?:0|[0-9A-Fa-f]{1,2})", v):
-                out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be 0x0 or a 2-digit hex virtual-key code.", "Set bindKey=0x0 (disabled) or e.g. 0x70 (F1)."))
+
         elif kl in hex_keys:
             if not re.fullmatch(r"0x[0-9A-Fa-f]{2}", v):
                 out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be a hex virtual-key code (e.g. 0x76).", "Use 0xXX hex format (F7=0x76 .. F10=0x79)."))
@@ -840,3 +838,28 @@ def scaffold_native_bridge_mod(parent_dir: Path, mod_name: str) -> Path:
     (scr_dir / "player.lua").write_text(plua, encoding="utf-8", newline="\n")
     (scr_dir / "global.lua").write_text(glua, encoding="utf-8", newline="\n")
     return mod_dir
+
+def analyze_overlay_telemetry(csv_path: Path) -> List[Finding]:
+    out = []
+    if not csv_path.is_file(): return out
+    sp = str(csv_path)
+    fps_vals, ms_vals, ram_vals = [], [], []
+    for ln in csv_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()[1:]:
+        parts = [p.strip() for p in ln.split(",")]
+        if len(parts) < 4: continue
+        try:
+            fps_vals.append(float(parts[1])); ms_vals.append(float(parts[2])); ram_vals.append(int(float(parts[3])))
+        except ValueError: continue
+    if not fps_vals:
+        out.append(Finding("INFO", "TEL00", "Telemetry", sp, 1, "No telemetry samples found in CSV (press F11 in-game to record).", "Toggle recording with F11 in OpenMW."))
+        return out
+    s_fps = sorted(fps_vals)
+    low1 = s_fps[max(0, len(s_fps) // 100)]
+    avg_fps = sum(fps_vals) / len(fps_vals)
+    max_ms = max(ms_vals)
+    peak_ram = max(ram_vals)
+    spikes = sum(1 for m in ms_vals if m > 33.3)
+    out.append(Finding("INFO", "TEL01", "Telemetry", sp, 1, f"Samples: {len(fps_vals)} (~{len(fps_vals)*0.25:.1f}s) | Avg: {avg_fps:.1f} FPS | 1% Low: {low1:.1f} FPS | Max Frame: {max_ms:.1f} ms | Peak RAM: {peak_ram} MB", "Use results to tune shadow/view distance or heavy Lua onFrame scripts."))
+    if spikes > 0:
+        out.append(Finding("WARN", "TEL02", "Telemetry", sp, 1, f"Detected {spikes} frame-time spike(s) > 33.3 ms (< 30 FPS) during recording.", "Check CS004 onFrame raycasts or heavy Lua scripts."))
+    return out
