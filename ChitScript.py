@@ -132,10 +132,24 @@ def _open_overlay_customizer(parent, status_var):
         status_var.set(f"Saved overlay_config.ini to {wrote} OpenMW install(s)")
         win.destroy()
     ttk.Button(frm, text="Save & Hot-Reload Overlay", command=_save_ov).grid(row=len(fields), column=0, columnspan=2, pady=(10, 0))
-def _open_live_openmw(parent):
-    w = tk.Toplevel(parent); w.title("Live OpenMW Shared-Memory Link (Zero-Copy)"); w.geometry("680x440"); w.transient(parent)
+def _open_live_openmw(parent, editor_widget=None):
+    w = tk.Toplevel(parent); w.title("Live OpenMW Shared-Memory Link & Lua REPL (Zero-Copy)"); w.geometry("740x500"); w.transient(parent)
     hdr = ttk.Label(w, text="Connecting to Local\\OpenMW_PluginState...", font=("Segoe UI", 10, "bold"), padding=10); hdr.pack(anchor="w")
-    txt = tk.Text(w, font=("Consolas", 10), state="disabled", padx=10, pady=8); txt.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+    txt = tk.Text(w, font=("Consolas", 10), state="disabled", padx=10, pady=8); txt.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+    rbar = ttk.Frame(w, padding=(10, 2)); rbar.pack(fill="x")
+    ttk.Label(rbar, text="Live Lua REPL:").pack(side="left")
+    repl_var = tk.StringVar(value='return api.getCareerStats().kills .. " kills | Best: " .. api.getCareerStats().bestHit .. " DMG"')
+    ent = ttk.Entry(rbar, textvariable=repl_var, font=("Consolas", 9)); ent.pack(side="left", fill="x", expand=True, padx=6)
+    def _run_repl(*_):
+        code = repl_var.get().strip()
+        if code: send_live_plugin_command("LUA_EXEC", code)
+    def _inject_buf():
+        if editor_widget is not None:
+            buf = editor_widget.get("1.0", "end-1c").strip()
+            if buf: send_live_plugin_command("LUA_EXEC", buf[:3800])
+    ent.bind("<Return>", _run_repl)
+    ttk.Button(rbar, text="Run Lua", command=_run_repl).pack(side="left")
+    ttk.Button(rbar, text="Inject Editor Buffer", command=_inject_buf).pack(side="left", padx=(6, 0))
     bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
     ttk.Button(bar, text="Ping C++ Plugin", command=lambda: send_live_plugin_command("custom_ping", "chitscript_live")).pack(side="left")
     ttk.Button(bar, text="Hot-Reload DLLs", command=lambda: send_live_plugin_command("RELOAD_DLLS", "")).pack(side="left", padx=6)
@@ -153,6 +167,7 @@ def _open_live_openmw(parent):
                 f"Career Stats       : Sessions={st.get('customPluginSessions','0')} | Hits={st.get('customPluginHits','0')} | Kills={st.get('customPluginKills','0')} | BestHit={st.get('customPluginBestHit','0')} DMG | Cells={st.get('customPluginCells','0')}",
                 f"Last Cell          : {st.get('customPluginLastCell', '(none)')}",
                 f"Last Plugin Reply  : {st.get('customPluginLastReply', '(none)')}",
+                f"Last Lua REPL Eval : {st.get('lastLuaEval', '(none)')}",
                 "",
                 "--- Raw Shared-Memory Keys ---",
                 *(f"{k} = {v}" for k, v in sorted(st.items()) if not k.startswith("_"))
@@ -419,7 +434,7 @@ def launch_app(def_mods: str, def_cfg: str):
         findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree()
         status.set(f"NativeLoader Self-Check: {sc['overall']}/100 ({len(res)} finding(s))")
     ttk.Button(d_grp, text="Self-Check NativeLoader", command=_self_chk).pack(side="left", padx=(6, 0))
-    ttk.Button(d_grp, text="Live OpenMW", command=lambda: _open_live_openmw(root)).pack(side="left", padx=(6, 0))
+    ttk.Button(d_grp, text="Live OpenMW", command=lambda: _open_live_openmw(root, ed)).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
     def _export_vfs():
         sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)
