@@ -1,4 +1,7 @@
-﻿## v1.8.5
+﻿## v1.8.6
+- **Left-to-Right Lua Lexer (CS030) & Health Score Calibration:** Replaced multi-pass regex stripping with a single left-to-right Lua comment/string lexer (fixing -- [[ comment false positives) and capped per-rule Health Score deductions at 24 pts.
+
+## v1.8.5
 - **Parser Accuracy (CS030):** Stripped Lua block comments, long strings, and table-field .end / end = identifiers before block-depth verification.
 
 ## v1.8.4

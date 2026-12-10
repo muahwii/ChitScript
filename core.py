@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.8.5"
+APP_NAME, APP_VERSION = "ChitScript", "1.8.6"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -183,8 +183,7 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                 if has_bom(fp): out.append(Finding("WARN", "CS010", mod, str(fp), 1, "Lua file has UTF-8 BOM.", "Strip BOM."))
                 full_txt = fp.read_text(encoding="utf-8-sig", errors="replace")
                 lines = full_txt.splitlines()
-                clean = re.sub(r"--\[(=*)\[[\s\S]*?\]\1\]|\[(=*)\[[\s\S]*?\]\2\]", " ", full_txt)
-                clean = re.sub(r"([\"'])(?:\\.|(?!\1).)*\1|--[^\n]*", " ", clean)
+                clean = re.sub(r"--\[(=*)\[[\s\S]*?\]\1\]|--[^\n]*|\[(=*)\[[\s\S]*?\]\2\]|([\"'])(?:\\.|(?!\3).)*\3", " ", full_txt)
                 depth = sum(1 if t in ("function","if","for","while","repeat") else -1 for t in re.findall(r"(?<!\.)\b(function|if|for|while|repeat|until|end)\b(?!\s*=)", clean))
                 for idx, raw in enumerate(lines):
                     code = re.sub(r"([\"'])(?:\\.|(?!\1).)*\1|--.*$", " ", raw)
@@ -509,7 +508,12 @@ HEALTH_CATEGORIES = {
 
 def compute_health_score(items: List[Finding], profile: str = "default") -> dict:
     weights = {"ERROR": 8, "WARN": 3, "INFO": 0}
-    cats = {c: max(0, 100 - sum(weights.get(f.severity, 0) for f in items if f.rule_id in rids)) for c, rids in HEALTH_CATEGORIES.items()}
+    def _cat_score(rids):
+        by_r = {}
+        for f in items:
+            if f.rule_id in rids: by_r[f.rule_id] = min(24, by_r.get(f.rule_id, 0) + weights.get(f.severity, 0))
+        return max(0, 100 - sum(by_r.values()))
+    cats = {c: _cat_score(rids) for c, rids in HEALTH_CATEGORIES.items()}
     overall = round(sum(cats.values()) / len(cats)) if cats else 100
     counts = {s: sum(1 for f in items if f.severity == s) for s in ("ERROR", "WARN", "INFO")}
     return {"timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "app_version": APP_VERSION, "profile": profile, "overall": overall, "categories": cats, "counts": counts, "total_findings": len(items)}
