@@ -488,8 +488,23 @@ def launch_app(def_mods: str, def_cfg: str):
         omw_exe[0], omw_lnch[0] = b["openmw"], b["launcher"]
         run_scan()
         status.set(f"Auto-detected: {Path(dc).name if dc else 'no cfg'} | Mods: {Path(dm).name if dm else 'none'}")
+    def _check_updates():
+        status.set("Checking GitHub releases...")
+        def _bg():
+            res = check_github_updates()
+            def _ui():
+                if res["error"] and not res["chitscript"]:
+                    status.set(f"Update check offline: {res['error'][:60]}")
+                    return
+                cs_v = res["chitscript"] or APP_VERSION
+                nl_v = res["nativeloader"] or "unknown"
+                flag = " (NEW!)" if cs_v != APP_VERSION else " (up to date)"
+                status.set(f"ChitScript: v{APP_VERSION} | Latest: v{cs_v}{flag} | NativeLoader: v{nl_v}")
+            root.after(0, _ui)
+        threading.Thread(target=_bg, daemon=True).start()
     p_bar = ttk.Frame(p_grp); p_bar.pack(fill="x", pady=(4, 0))
     ttk.Button(p_bar, text="Auto-Detect Paths", command=_auto_detect).pack(side="right")
+    ttk.Button(p_bar, text="Check Updates", command=_check_updates).pack(side="right", padx=(0, 6))
 
     d_grp = ttk.LabelFrame(tab_diag, text="Deep Diagnostics & Batch Repairs", padding=10); d_grp.pack(fill="x", pady=(0, 10))
     ttk.Button(d_grp, text="Analyze openmw.log Crashes", command=lambda: _run_tool("log")).pack(side="left")

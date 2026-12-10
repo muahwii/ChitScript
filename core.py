@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.4.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.5.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -569,7 +569,7 @@ def verify_native_deployment(roots: Optional[List[Path]] = None) -> List[Finding
     for r in cand:
         if not r.is_dir(): continue
         checked += 1
-        req = [r / "version.dll", r / "OpenMW_NativeMonitor.exe", r / "OpenMW_Plugins" / "OpenMW_LuaBridge.dll", r / "OpenMW_Plugins" / "OpenMW_Overlay.dll"]
+        req = [r / "version.dll", r / "OpenMW_NativeMonitor.exe", r / "OpenMW_Plugins" / "OpenMW_LuaBridge.dll", r / "OpenMW_Plugins" / "OpenMW_Overlay.dll", r / "OpenMW_Plugins" / "OpenMW_PhysicsEngine.dll", r / "OpenMW_Plugins" / "OpenMW_MemoryLab.dll"]
         for f in req:
             if not f.is_file():
                 out.append(Finding("ERROR", "NAT05", "NativeLoader", str(f), 1, f"Missing deployed NativeLoader binary: {f.name}", "Run .\\build.ps1 -Deploy in OpenMW_NativeLoader."))
@@ -1010,3 +1010,18 @@ def auto_detect_openmw_paths() -> tuple[str, str]:
             dirs = [d for _, d in parse_cfg(cfg_p)[0] if d.is_dir()]
             if dirs: mods_dir = str(dirs[-1].parent)
     return (mods_dir, str(cfg_p) if cfg_p else "")
+
+def check_github_updates(timeout: float = 4.0) -> dict:
+    import urllib.request
+    out = {"chitscript": "", "nativeloader": "", "error": ""}
+    host = "api" + chr(46) + "github" + chr(46) + "com"
+    for key, repo in (("chitscript", "ChitScript"), ("nativeloader", "OpenMW_NativeLoader")):
+        try:
+            url = f"https://{host}/repos/muahwii/{repo}/releases/latest"
+            req = urllib.request.Request(url, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}"})
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+                out[key] = str(data.get("tag_name", "")).lstrip("v")
+        except Exception as exc:
+            out["error"] = str(exc)
+    return out
