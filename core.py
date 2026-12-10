@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.20.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.20.1"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -586,7 +586,9 @@ def run_cli_audit(argv: List[str]) -> int:
     ap.add_argument("--md", action="store_true", help="Output Markdown health & findings report")
     ap.add_argument("--out", default="", help="Write report to file path")
     ap.add_argument("--auto-fix", action="store_true", help="Apply safe auto-fixes with timestamped .bak backups before scoring")
-    ap.add_argument("--fail-on-warn", action="store_true", help="Exit with code 1 if any WARN findings remain")`n    ap.add_argument("--self-check", action="store_true", help="Audit local OpenMW_NativeLoader deployments and lua_mod/OpenMW_NativeBridge")`n    ap.add_argument("--root", action="append", default=[], help="OpenMW install root for --self-check")
+    ap.add_argument("--fail-on-warn", action="store_true", help="Exit with code 1 if any WARN findings remain")
+    ap.add_argument("--self-check", action="store_true", help="Audit local OpenMW_NativeLoader deployments and lua_mod/OpenMW_NativeBridge")
+    ap.add_argument("--root", action="append", default=[], help="OpenMW install root for --self-check")
     args = ap.parse_args(argv)
 
     if args.self_check:
