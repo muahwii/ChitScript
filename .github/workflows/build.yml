@@ -1,4 +1,4 @@
-name: Build and Release ChitScript
+﻿name: Build and Release ChitScript
 on:
   push:
     branches: [main]
@@ -18,7 +18,7 @@ jobs:
         run: python -m pip install --upgrade pip pyinstaller
       - name: Build & Package
         shell: pwsh
-        run: .\build.ps1 -Clean -Package
+        run: .\build.ps1 -Clean -Test -Package
       - name: Smoke Test core.py Audit Rules
         shell: pwsh
         run: |

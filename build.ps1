@@ -1,4 +1,4 @@
-param([switch]$Deploy, [switch]$Clean, [switch]$Package, [string]$BumpVersion)
+﻿param([switch]$Deploy, [switch]$Clean, [switch]$Package, [switch]$Test, [string]$BumpVersion)
 if ($BumpVersion -match '^\d+\.\d+\.\d+$') {
     $c = $BumpVersion.Replace('.', ',')
     (Get-Content version_info.txt -Raw) -replace '\(\d+, \d+, \d+, 0\)', "($($BumpVersion.Replace('.', ', ')), 0)" -replace '\d+\.\d+\.\d+\.0', "$BumpVersion.0" | Set-Content version_info.txt -NoNewline
@@ -13,6 +13,10 @@ New-Item -ItemType Directory -Path dist -Force | Out-Null
 Copy-Item dist\ChitScript.exe .\ChitScript.exe -Force
 $h = (Get-FileHash dist\ChitScript.exe -Algorithm SHA256).Hash.ToLower()
 "$h  ChitScript.exe ($((Get-Item dist\ChitScript.exe).Length) B)" | Tee-Object -FilePath dist\SHA256SUMS.txt
+if ($Test) {
+    $tpy = "import tempfile, core; from pathlib import Path`nassert len(core.get_rule_explanation(`"CS001`")) == 2`nwith tempfile.TemporaryDirectory() as td:`n    p = Path(td)`n    (p / `"test.omwscripts`").write_text(`"PLAYER: p.lua\n`", encoding=`"utf-8`")`n    (p / `"p.lua`").write_text(`"-- [[ comment\nif I.OpenMWNative and (I.OpenMWNative.version or 0) >= 5 then local e = I.OpenMWNative.pollPluginEvents() end\n`", encoding=`"utf-8`")`n    res = [f for f in core.scan_all(p, None, False) if f.severity == `"ERROR`"]`n    assert not res, f`"Unexpected errors: {res}`"`n    assert core.run_cli_audit([`"--cli`", str(p)]) == 0`nprint(`"Passed ChitScript v1.15.0 regression suite!`")"
+    python -c $tpy; if ($LASTEXITCODE -ne 0) { exit 1 }
+}
 if ($Package) {
     $ver = if ((Get-Content core.py -Raw) -match 'APP_VERSION\s*=\s*"ChitScript",\s*"(\d+\.\d+\.\d+)"') { $Matches[1] } else { "" }
     $readme = Get-Content README.md -Raw
