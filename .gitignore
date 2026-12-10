@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 chitscript_config.json
 chitscript_ignore.txt
+
+scan_history.json
