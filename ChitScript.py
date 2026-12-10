@@ -132,6 +132,26 @@ def _open_overlay_customizer(parent, status_var):
         status_var.set(f"Saved overlay_config.ini to {wrote} OpenMW install(s)")
         win.destroy()
     ttk.Button(frm, text="Save & Hot-Reload Overlay", command=_save_ov).grid(row=len(fields), column=0, columnspan=2, pady=(10, 0))
+def _open_batch_preview(parent, items, cfg_str: str, on_applied):
+    plans = [p for f in items if (p := preview_finding_fix(f, cfg_str)) is not None]
+    w = tk.Toplevel(parent); w.title(f"Batch Auto-Fix Preview ({len(plans)} fixable issue(s))"); w.geometry("800x540"); w.transient(parent); w.grab_set()
+    ttk.Label(w, text=f"Found {len(plans)} safe auto-fix(es) across {len({str(p['target']) for p in plans})} file(s). Timestamped .bak backups are created automatically.", padding=10).pack(anchor="w")
+    txt = tk.Text(w, font=("Consolas", 9), wrap="none"); txt.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+    if not plans:
+        txt.insert("1.0", "No auto-fixable findings in the current scan.\n")
+    else:
+        for i, p in enumerate(plans, 1):
+            txt.insert("end", f"=== [{i}/{len(plans)}] {p['target'].name}: {p['problem']} ===\n{p['diff']}\n")
+    txt.config(state="disabled")
+    bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
+    def _apply_all():
+        applied = 0
+        for f in list(items):
+            pl = preview_finding_fix(f, cfg_str)
+            if pl: apply_previewed_fix(pl); applied += 1
+        w.destroy(); on_applied(applied)
+    ttk.Button(bar, text=f"Apply All {len(plans)} Fix(es)", command=_apply_all, state="normal" if plans else "disabled").pack(side="left")
+    ttk.Button(bar, text="Close", command=w.destroy).pack(side="right")
 def _open_profile_diff(parent, cur_cfg_str: str):
     ca = Path(cur_cfg_str) if cur_cfg_str.strip() else None
     if not ca or not ca.is_file(): return
@@ -354,6 +374,7 @@ def launch_app(def_mods: str, def_cfg: str):
         if sp: Path(sp).write_text(format_vfs_matrix(sm, "md" if sp.endswith(".md") else "csv"), encoding="utf-8"); status.set(f"Exported {sm['total_overrides']} VFS overrides -> {Path(sp).name}")
     ttk.Button(d_grp, text="Export VFS Matrix...", command=_export_vfs).pack(side="left", padx=(0, 6))
     ttk.Button(d_grp, text="Inspect Savegames (.omwsave)", command=lambda: _run_tool("saves")).pack(side="left")
+    ttk.Button(d_grp, text="Batch Fix Preview...", command=lambda: _open_batch_preview(root, findings, cfg_var.get(), lambda n: (run_scan(), status.set(f"Applied {n} previewed fix(es)")))).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Auto-Fix All Safe Issues", command=lambda: (cnt := batch_auto_fix(findings, auto_fix_line, fix_master_order)) and (run_scan(), status.set(f"Auto-fixed {cnt} issue(s)"))).pack(side="left", padx=6)
     ttk.Button(d_grp, text="Fix All BOMs", command=lambda: (fixed := sum(1 for p in {Path(f.file_path) for f in findings if f.rule_id in ("CS010", "CS011", "CS014")} if strip_bom(p))) and (run_scan(), status.set(f"Fixed {fixed} BOM(s)"))).pack(side="left")
 
