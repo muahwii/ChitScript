@@ -99,6 +99,19 @@ def _open_rule_tester(parent):
     ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
     _run_test()
 
+def _open_profile_diff(parent, cur_cfg_str: str):
+    ca = Path(cur_cfg_str) if cur_cfg_str.strip() else None
+    if not ca or not ca.is_file(): return
+    other = filedialog.askopenfilename(title="Select Second openmw.cfg / Backup to Compare", initialdir=str(ca.parent), filetypes=[("OpenMW Config / Backup", "*.cfg *.bak"), ("All Files", "*.*")])
+    if not other: return
+    txt = format_profile_diff(compare_profiles(ca, Path(other)))
+    w = tk.Toplevel(parent); w.title(f"Profile Diff: {ca.name} vs {Path(other).name}"); w.geometry("700x480"); w.transient(parent); w.grab_set()
+    box = tk.Text(w, bg="#1e1e1e", fg="#d4d4d4", font=("Consolas", 9), wrap="none", padx=8, pady=6); box.pack(fill="both", expand=True, padx=10, pady=8)
+    box.insert("1.0", txt); box.config(state="disabled")
+    bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
+    ttk.Button(bar, text="Export Diff...", command=lambda: (sp := filedialog.asksaveasfilename(defaultextension=".txt", initialfile="Profile_Diff.txt")) and Path(sp).write_text(txt, encoding="utf-8")).pack(side="right")
+    ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
+
 def launch_app(def_mods: str, def_cfg: str):
     try:
         import ctypes
@@ -256,6 +269,7 @@ def launch_app(def_mods: str, def_cfg: str):
 
     lo_grp = ttk.LabelFrame(tab_mods, text="Plugins & Folder Tools", padding=10); lo_grp.pack(fill="x")
     ttk.Button(lo_grp, text="Manage Plugin Load Order...", command=lambda: _open_lo_dialog(root, cfg_var.get(), run_scan)).pack(side="left")
+    ttk.Button(lo_grp, text="Compare Profiles...", command=lambda: _open_profile_diff(root, cfg_var.get())).pack(side="left", padx=(6, 0))
     ttk.Button(lo_grp, text="Mod Folder Size & File Stats", command=lambda: _run_tool("stats")).pack(side="left", padx=6)
     ttk.Button(lo_grp, text="Open Mods Folder", command=lambda: os.startfile(mods_var.get()) if os.path.isdir(mods_var.get()) else None).pack(side="left")
     ttk.Button(lo_grp, text="Reset Ignored Mods", command=lambda: (clear_ignored_mods(), refresh_tree(), status.set("Ignored list cleared"))).pack(side="left", padx=6)

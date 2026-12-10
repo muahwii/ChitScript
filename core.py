@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.13.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.14.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -663,3 +663,43 @@ def test_custom_rule(pattern: str, sample: str) -> tuple:
         return True, hits
     except Exception as ex:
         return False, [f"Regex error: {ex}"]
+
+def compare_profiles(cfg_a: Path, cfg_b: Path) -> dict:
+    da, pa = parse_cfg(cfg_a)
+    db, pb = parse_cfg(cfg_b)
+    dirs_a, dirs_b = [d.name for _, d in da], [d.name for _, d in db]
+    plugs_a, plugs_b = [p for _, p in pa], [p for _, p in pb]
+    set_da, set_db = {x.lower(): x for x in dirs_a}, {x.lower(): x for x in dirs_b}
+    set_pa, set_pb = {x.lower(): x for x in plugs_a}, {x.lower(): x for x in plugs_b}
+    idx_a = {x.lower(): i for i, x in enumerate(plugs_a, 1)}
+    moved = [f"{p} (#{idx_a[p.lower()]} -> #{i})" for i, p in enumerate(plugs_b, 1) if p.lower() in idx_a and idx_a[p.lower()] != i]
+    return {
+        "a": cfg_a.parent.name, "b": cfg_b.parent.name,
+        "added_mods": [set_db[k] for k in set_db if k not in set_da],
+        "removed_mods": [set_da[k] for k in set_da if k not in set_db],
+        "added_plugins": [set_pb[k] for k in set_pb if k not in set_pa],
+        "removed_plugins": [set_pa[k] for k in set_pa if k not in set_pb],
+        "moved_plugins": moved,
+    }
+
+def format_profile_diff(d: dict) -> str:
+    lines = [
+        f"=== Profile Diff: {d['a']} -> {d['b']} ===",
+        f"Mods: +{len(d['added_mods'])} / -{len(d['removed_mods'])} | Plugins: +{len(d['added_plugins'])} / -{len(d['removed_plugins'])} | Reordered: {len(d['moved_plugins'])}",
+        "",
+        "[+ Added Mods]",
+        *(f"  + {x}" for x in (d["added_mods"] or ["(none)"])),
+        "",
+        "[- Removed Mods]",
+        *(f"  - {x}" for x in (d["removed_mods"] or ["(none)"])),
+        "",
+        "[+ Added Plugins]",
+        *(f"  + {x}" for x in (d["added_plugins"] or ["(none)"])),
+        "",
+        "[- Removed Plugins]",
+        *(f"  - {x}" for x in (d["removed_plugins"] or ["(none)"])),
+        "",
+        "[~ Load Order Position Shifts]",
+        *(f"  ~ {x}" for x in (d["moved_plugins"][:40] or ["(none)"])),
+    ]
+    return "\n".join(lines) + "\n"
