@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.1.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.2.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -285,8 +285,9 @@ def run_extra_tool(mode: str, mods_dir: Path, cfg_file: Optional[Path], api_key:
     out = []
     dirs = [d for _, d in parse_cfg(cfg_file)[0] if d.is_dir()]
     if mode == "log":
-        logp = Path.home() / "Documents/My Games/OpenMW/openmw.log"
-        if not logp.is_file(): return out
+        cands = [p for p in [cfg_file.parent / "openmw.log", Path.home() / "Documents/My Games/OpenMW/openmw.log", Path.home() / "OneDrive/Documents/My Games/OpenMW/openmw.log"] if p.is_file()]
+        if not cands: return out
+        logp = max(cands, key=lambda p: p.stat().st_mtime)
         for i, raw in enumerate(logp.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             if not re.search(r'(Lua error|Failed to load|Error:|Exception|\[E\])', raw, re.I): continue
             fp, ln, mod = str(logp), i, "openmw.log"
@@ -295,7 +296,14 @@ def run_extra_tool(mode: str, mods_dir: Path, cfg_file: Optional[Path], api_key:
                 rel, ln = m.group(1).replace("\\", "/").lstrip("/"), int(m.group(2))
                 for d in reversed(dirs):
                     if (d / rel).is_file(): fp, mod = str(d / rel), d.name; break
-            out.append(Finding("ERROR", "LOG01", mod, fp, ln, raw.strip()[:220], "Jump to script/log line."))
+            else:
+                m2 = re.search(r'([A-Za-z0-9_./\\-]+\.(?:omwscripts|yaml|esp|esm|omwaddon))', raw, re.I)
+                if m2:
+                    fn = Path(m2.group(1)).name.lower()
+                    for d in reversed(dirs):
+                        hit = next((p for p in d.rglob("*") if p.is_file() and p.name.lower() == fn), None)
+                        if hit: fp, ln, mod = str(hit), 1, d.name; break
+            out.append(Finding("ERROR", "LOG01", mod, fp, ln, raw.strip()[:220], "Double-click to jump directly to the offending mod file."))
     elif mode == "vfs":
         owners = {}
         for d in dirs:
