@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.18.1"
+APP_NAME, APP_VERSION = "ChitScript", "1.19.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -204,10 +204,10 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
                             out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
                         for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
-                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents"}:
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig"}:
                                 out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v1.27.0 API docs."))
-                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents"} and not any("I.OpenMWNative.version" in ln for ln in lines):
-                                req_v = 5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3)
+                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig"} and not any("I.OpenMWNative.version" in ln for ln in lines):
+                                req_v = 6 if nm in ("getPluginConfig", "setPluginConfig") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3))
                                 out.append(Finding("WARN", "CS072", mod, str(fp), idx+1, f"I.OpenMWNative.{nm} requires SDK v{req_v}+ without version check.", f"Check '(I.OpenMWNative.version or 0) >= {req_v}' first."))
                     m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', code)
                     if m_req and "pcall" not in code:
@@ -236,6 +236,17 @@ def auto_fix_line(rule_id: str, line: str) -> Optional[str]:
         ind = line[:len(line) - len(line.lstrip())]
         m = re.match(r"^(local\s+)?([A-Za-z0-9_.,\s]+?)\s*=\s*nearby\.castRenderingRay\s*\((.*)\)\s*$", line.strip())
         if m: return f"{ind}{m.group(1) or ''}_ok, {m.group(2).strip()} = pcall(nearby.castRenderingRay, {m.group(3).strip()})"
+    if rule_id == "CS074" and "=" in line:
+        k, v = [p.strip() for p in line.split("=", 1)]
+        kl = k.lower()
+        ranges = {"visible": (0, 1, 1), "mini": (0, 1, 0), "showeventtoast": (0, 1, 1), "theme": (0, 4, 0), "corner": (0, 3, 0)}
+        defs = {"keytoggle": "0x76", "keytheme": "0x77", "keycorner": "0x78", "keymini": "0x79"}
+        if kl in ranges:
+            lo, hi, dflt = ranges[kl]
+            val = max(lo, min(hi, int(v))) if re.fullmatch(r"-?\d+", v) else dflt
+            return f"{k}={val}"
+        if kl in defs: return f"{k}={defs[kl]}"
+        if kl in ("widgetmax", "widgetmax2"): return f"{k}=0"
     if rule_id == "CS040":
         m = re.search(r"\b([Oo][Nn][A-Za-z0-9_]+)(\s*=)", line)
         if m and m.group(1).lower() in HANDLER_FIXES:
@@ -387,7 +398,7 @@ def batch_auto_fix(findings: List[Finding], auto_fn, master_fn) -> int:
         if f.rule_id in ("CS010", "CS011", "CS014"): bom_files.add(Path(f.file_path))
         elif f.rule_id == "CS060": masters.append(f)
         elif f.rule_id in ("CS020", "CS021", "CS022", "CS023"): cfg_line_fixes.append(f)
-        elif f.rule_id in ("CS001", "CS003", "CS040"): by_file.setdefault(Path(f.file_path), []).append(f)
+        elif f.rule_id in ("CS001", "CS003", "CS040", "CS074"): by_file.setdefault(Path(f.file_path), []).append(f)
     for bf in bom_files:
         if strip_bom(bf): cnt += 1
     for fp, items in by_file.items():
@@ -456,7 +467,7 @@ def preview_finding_fix(f: Finding, cfg_override: str = "") -> Optional[dict]:
         if not p.is_file() or not has_bom(p): return None
         diff = f"--- {p.name} (UTF-8 BOM)\n+++ {p.name} (UTF-8 No BOM)\n@@ -1 +1 @@\n-<EF BB BF> UTF-8 BOM\n+Clean UTF-8 No BOM\n"
         return {"target": p, "mode": "bom", "problem": prob, "why": why, "diff": diff, "new_text": None}
-    if f.rule_id in ("CS001", "CS003", "CS040"):
+    if f.rule_id in ("CS001", "CS003", "CS040", "CS074"):
         p = Path(f.file_path)
         if not p.is_file(): return None
         old_txt = p.read_text(encoding="utf-8-sig", errors="replace")
@@ -767,7 +778,7 @@ def scaffold_native_bridge_mod(parent_dir: Path, mod_name: str) -> Path:
         "    if not data or not data.channel then return end\n"
         "end\n\n"
         "local function onUpdate(dt)\n"
-        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 5 then\n"
+        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 6 then\n"
         "        local val = I.OpenMWNative.getPluginValue('customPluginReady')\n"
         "    end\n"
         "end\n\n"
@@ -780,7 +791,7 @@ def scaffold_native_bridge_mod(parent_dir: Path, mod_name: str) -> Path:
         "local core = require('openmw.core')\n"
         "local I = require('openmw.interfaces')\n\n"
         "local function pingPlugin(payload)\n"
-        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 5 then\n"
+        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 6 then\n"
         "        I.OpenMWNative.sendPluginCommand('demo', payload or 'ping')\n"
         "    end\n"
         "end\n\n"
