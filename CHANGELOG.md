@@ -1,4 +1,7 @@
-﻿## v1.8.3
+﻿## v1.8.4
+- **Parser Accuracy (CS030):** Applied multiline Lua block-comment (--[[...]]) and long-string ([[...]]) stripping before block-depth analysis.
+
+## v1.8.3
 - **Parser Accuracy (CS030):** Normalized line endings so Lua block comments (--[[...]]) and long strings ([[...]]) are stripped cleanly before block-depth analysis.
 
 ## v1.8.2
