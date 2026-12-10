@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.8.4"
+APP_NAME, APP_VERSION = "ChitScript", "1.8.5"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -181,12 +181,13 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         out.append(Finding("ERROR", "CS013", mod, str(fp), i, f"Missing script: {rel_s}", "Check script path."))
             elif low.endswith(".lua"):
                 if has_bom(fp): out.append(Finding("WARN", "CS010", mod, str(fp), 1, "Lua file has UTF-8 BOM.", "Strip BOM."))
-                lines = fp.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-                depth = 0
+                full_txt = fp.read_text(encoding="utf-8-sig", errors="replace")
+                lines = full_txt.splitlines()
+                clean = re.sub(r"--\[(=*)\[[\s\S]*?\]\1\]|\[(=*)\[[\s\S]*?\]\2\]", " ", full_txt)
+                clean = re.sub(r"([\"'])(?:\\.|(?!\1).)*\1|--[^\n]*", " ", clean)
+                depth = sum(1 if t in ("function","if","for","while","repeat") else -1 for t in re.findall(r"(?<!\.)\b(function|if|for|while|repeat|until|end)\b(?!\s*=)", clean))
                 for idx, raw in enumerate(lines):
-                    code = re.sub(r'(["\'])(?:\\.|(?!\1).)*\1|--.*$', " ", raw)
-                    for t in re.findall(r'\b(function|if|for|while|repeat|until|end)\b', code):
-                        depth += 1 if t in ("function","if","for","while","repeat") else -1
+                    code = re.sub(r"([\"'])(?:\\.|(?!\1).)*\1|--.*$", " ", raw)
                     if raw.strip().startswith("--"): continue
                     ctx = " ".join(lines[max(0, idx-40):idx+1]).lower()
                     for rid, sev, rx, guard, msg, hint in RULES:

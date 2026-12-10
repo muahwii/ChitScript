@@ -1,4 +1,7 @@
-﻿## v1.8.4
+﻿## v1.8.5
+- **Parser Accuracy (CS030):** Stripped Lua block comments, long strings, and table-field .end / end = identifiers before block-depth verification.
+
+## v1.8.4
 - **Parser Accuracy (CS030):** Applied multiline Lua block-comment (--[[...]]) and long-string ([[...]]) stripping before block-depth analysis.
 
 ## v1.8.3
