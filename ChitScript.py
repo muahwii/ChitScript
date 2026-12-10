@@ -171,6 +171,7 @@ def _open_live_openmw(parent, editor_widget=None):
     bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
     ttk.Button(bar, text="Spawn 120Hz Projectile", command=_spawn_proj).pack(side="left")
     ttk.Button(bar, text="Ping C++ Plugin", command=lambda: send_live_plugin_command("custom_ping", "chitscript_live")).pack(side="left", padx=6)
+    ttk.Button(bar, text="Call C++ GetUptimeSec", command=lambda: send_live_plugin_command("CALL_NATIVE", "GetUptimeSec|chitscript")).pack(side="left", padx=(0, 6))
     ttk.Button(bar, text="Hot-Reload DLLs", command=lambda: send_live_plugin_command("RELOAD_DLLS", "")).pack(side="left")
     ttk.Button(bar, text="Close", command=w.destroy).pack(side="right")
     alive = [True]
@@ -210,6 +211,7 @@ def _open_live_openmw(parent, editor_widget=None):
                 f"PE Sections        : {st.get('peSections', '(none)')}",
                 f"Career Stats       : Sessions={st.get('customPluginSessions','0')} | Hits={st.get('customPluginHits','0')} | Kills={st.get('customPluginKills','0')} | BestHit={st.get('customPluginBestHit','0')} DMG | Cells={st.get('customPluginCells','0')}",
                 f"Last Lua REPL Eval : {st.get('lastLuaEval', '(none)')}",
+                f"Last Native Call   : {st.get('lastNativeCall', '(none)')}",
                 "",
                 "--- Raw Shared-Memory Keys ---",
                 *(f"{k} = {v}" for k, v in sorted(st.items()) if not k.startswith("_"))
