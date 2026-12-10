@@ -1,84 +1,38 @@
-# ChitScript
+ChitScript (OpenMW Lua, YAML & Load Order Auditor)
 
-**A Windows desktop command center for OpenMW mod auditing, diagnostics, mod updates, and configuration management.**
+ChitScript is a standalone static analyzer, load-order health auditor, and UTF-8 No-BOM editor built for OpenMW 0.49, 0.50, and 0.51+.
+Whether you are a mod author verifying a release before uploading or a player troubleshooting a heavily modded setup, ChitScript catches silent script-breaking issues before you even launch the game.
 
-ChitScript brings several everyday OpenMW modding tasks into one lightweight desktop application. It can scan mod files and configuration, help repair selected issues, manage plugin order, inspect logs and save dependencies, and launch OpenMW tools.
+Real Problems ChitScript Catches & Fixes
 
-> The application source currently reports version **1.3.1**.
+• Silent UTF-8 BOM Encoding Bugs (CS010, CS014): Detects UTF-8 Byte Order Marks in .lua, .yaml (l10n), and .omwscripts files—a common issue that causes OpenMW's YAML parser to fail silently and display raw variable keys in-game—and strips them cleanly in UTF-8 No-BOM.
+• Broken openmw.cfg Paths & Typo Detection (CS020): Flags missing data= folders immediately (such as && vs & folder name typos or leftover uninstalled mod paths) so you know when OpenMW is silently skipping assets.
+• Unreferenced .omwscripts & Load-Order Checks (CS050): Spots active mod folders containing .omwscripts files that aren't registered in content=, plus checks missing plugin masters and load-order conflicts.
+• OpenMW 0.49 vs. 0.50/0.51 API Compatibility (CS001–CS005): Audits .lua scripts for version-specific OpenMW API calls, deprecated handlers, and addOnHitHandler hook compatibility.
+• VFS Override & Conflict Inspection: Shows which mod wins file overrides across your active data= stack.
+• openmw.log Crash & Error Analyzer: Parses your openmw.log to pinpoint which specific Lua script or plugin threw an error or warning.
+• Savegame Dependency Checker: Inspects .omwsave files to verify required plugins against your active load order.
+• Built-In UTF-8 No-BOM Editor & One-Click Auto-Fixer: Double-click any flagged line to jump straight to that file and line number, fix it in place, or batch-strip BOMs and export clean audit reports (.txt / .json / .csv).
+• Profile Switcher, Archive Installer & Game Launcher: Switch openmw.cfg profiles, install mod archives (.zip, .7z, .rar), manage plugin load order, and launch OpenMW or the OpenMW Launcher directly from the toolbar.
 
-## Features
+Quick Start
 
-### Mod auditing and script editing
-- Scan Lua scripts, `.omwscripts` files, and OpenMW configuration for common issues.
-- Check script references, selected Lua API usage patterns, handler naming, and Lua block balance.
-- Check `openmw.cfg` data paths, duplicate or missing plugins, missing fallback archives, and plugin master order.
-- Add optional checks through a local `custom_rules.json` file.
-- Review findings by severity, filter results, open the affected file, and edit it in the built-in editor.
-- Save scripts as UTF-8 without a byte-order mark (BOM), strip existing BOMs, and export scan reports.
 
-### Mod updates and installation
-- Read Nexus Mods IDs and installed versions from mod `meta.ini` files.
-- Check for newer versions using your own Nexus Mods API key.
-- Open the relevant Nexus Mods page from a finding.
-- Install downloaded `.zip`, `.7z`, and `.rar` mod archives, including handling common nested `Data Files` folders.
+Option A: Windows Standalone Executable (No Python Required)
 
-**Archive note:** ZIP extraction is built in. Installing `.7z` and `.rar` archives requires 7-Zip to be installed.
+1. Download ChitScript-v1.3.1-Win64.zip from Releases or Nexus Mods.
+2. Extract anywhere and run ChitScript.exe.
+3. Select your Mods Folder (and optionally your openmw.cfg) and click Scan.
 
-### Diagnostics and mod management
-- Analyze `openmw.log` for common error and crash-related entries.
-- Check virtual file system (VFS) overrides between configured data directories.
-- Inspect `.omwsave` files for plugin dependencies that are not active in the current configuration.
-- View mod-folder file counts and sizes.
-- Reorder and enable or disable `content=` entries in `openmw.cfg`.
+Option B: Run from Source (Python 3.10+)
 
-### OpenMW configuration and launch tools
-- Select the mods directory and `openmw.cfg` from the application.
-- Launch `openmw.exe` or `openmw-launcher.exe`.
-- Switch between detected OpenMW profiles.
-- Edit `openmw.cfg`, `settings.cfg`, and custom audit rules.
-- Create timestamped backups of `openmw.cfg` before saving load-order changes.
-- Open the configured Mods and Saves folders.
+ChitScript uses only the Python standard library (tkinter), so no external pip packages are needed:
+bash
+git clone https://github.com/muahwii/ChitScript.git
+cd ChitScript
+python ChitScript.py
+Use code with caution.
 
-## Getting started
+License
 
-### Option 1: Run the packaged application
-
-If you downloaded a ChitScript Windows release, extract the archive to a folder you can write to and launch `ChitScript.exe`.
-
-### Option 2: Run from source
-
-1. Install **Python 3.10 or newer** for Windows, including Tkinter.
-2. Download or clone this repository.
-3. Open PowerShell in the project folder.
-4. Run:
-
-   ```powershell
-   python ChitScript.py
-   ```
-
-ChitScript uses Python's standard library; no third-party Python packages are required for the core application.
-
-## First-time setup
-
-1. Open ChitScript.
-2. In **Diagnostics & Config**, choose your OpenMW mods directory and the profile's `openmw.cfg`.
-3. Use **Scan (F5)** to run the initial audit.
-4. If you want to check Nexus Mods updates, choose **Set Nexus API Key...** and enter your own API key.
-5. Use the tabs to review findings, manage load order, inspect logs or saves, and launch OpenMW.
-
-ChitScript saves its local settings in `chitscript_config.json` beside the application.
-
-## Important notes
-
-- ChitScript is a helper and static-analysis tool. Review findings and proposed fixes before relying on them; static checks cannot understand every mod's intent or runtime behavior.
-- Nexus update checking requires a valid personal Nexus Mods API key and usable Nexus metadata in the mod's `meta.ini` file.
-- The application is designed for Windows and OpenMW modding workflows. The README's supported OpenMW targets are **0.49, 0.50, and 0.51**.
-- Keep personal paths and API keys out of public commits. The local `chitscript_config.json` may contain machine-specific paths or credentials; do not publish a populated personal config file.
-
-## License
-
-ChitScript is distributed under the [MIT License](LICENSE).
-
----
-
-ChitScript is an independent community tool and is not affiliated with or endorsed by OpenMW or Nexus Mods.
+MIT License — free to use, modify, and share.
