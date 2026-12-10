@@ -17,7 +17,6 @@ Real Problems ChitScript Catches & Fixes
 
 Quick Start
 
-
 Option A: Windows Standalone Executable (No Python Required)
 
 1. Download ChitScript-v1.3.1-Win64.zip from Releases or Nexus Mods.
