@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.9.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.10.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -590,3 +590,28 @@ def run_cli_audit(argv: List[str]) -> int:
     if sc["counts"]["ERROR"] > 0 or (args.fail_on_warn and sc["counts"]["WARN"] > 0):
         return 1
     return 0
+
+def list_timestamped_backups(mods_dir: Path, cfg_file: Optional[Path] = None) -> List[Path]:
+    rx = re.compile(r"\.\d{8}_\d{6}\.bak$", re.I)
+    found = {}
+    if cfg_file and cfg_file.parent.is_dir():
+        for p in cfg_file.parent.glob("*.bak"):
+            if rx.search(p.name): found[str(p)] = p
+    if mods_dir.is_dir():
+        for r, dirs, files in os.walk(mods_dir):
+            dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS]
+            for fn in files:
+                if rx.search(fn):
+                    fp = Path(r) / fn
+                    found[str(fp)] = fp
+    return sorted(found.values(), key=lambda p: p.stat().st_mtime, reverse=True)
+
+def restore_backup(bak_path: Path) -> Optional[str]:
+    if not bak_path.is_file(): return None
+    orig_name = re.sub(r"\.\d{8}_\d{6}\.bak$", "", bak_path.name, flags=re.I)
+    if orig_name == bak_path.name: return None
+    target = bak_path.with_name(orig_name)
+    if target.is_file():
+        shutil.copy2(target, target.with_name(f"{target.name}.pre_restore.bak"))
+    shutil.copy2(bak_path, target)
+    return f"Restored {target.name} from {bak_path.name}"

@@ -57,6 +57,21 @@ def _open_diff_modal(parent, f: Finding, cfg_str: str, on_applied):
         ttk.Button(bar, text="Create .bak & Apply Fix", command=lambda: (msg := apply_previewed_fix(plan), w.destroy(), on_applied(msg))).pack(side="right")
     ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
 
+def _open_backup_manager(parent, mods_str: str, cfg_str: str, on_restored):
+    baks = list_timestamped_backups(Path(mods_str), Path(cfg_str) if cfg_str.strip() else None)
+    w = tk.Toplevel(parent); w.title(f"Timestamped Backups ({len(baks)})"); w.geometry("680x420"); w.transient(parent); w.grab_set()
+    lb = tk.Listbox(w, font=("Consolas", 9)); lb.pack(fill="both", expand=True, padx=10, pady=8)
+    for b in baks: lb.insert("end", f"{b.name}   [{b.parent.name}]")
+    if not baks: lb.insert("end", "(No timestamped .bak backups found yet — created automatically by Preview & Fix)")
+    bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
+    def _do_restore():
+        sel = lb.curselection()
+        if not sel or not baks: return
+        msg = restore_backup(baks[sel[0]])
+        if msg: w.destroy(); on_restored(msg)
+    ttk.Button(bar, text="Restore Selected Backup", command=_do_restore).pack(side="right")
+    ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
+
 def launch_app(def_mods: str, def_cfg: str):
     try:
         import ctypes
@@ -250,6 +265,7 @@ def launch_app(def_mods: str, def_cfg: str):
     ttk.Button(c_grp, text="Edit settings.cfg", command=lambda: open_in_pad(str(Path.home() / "Documents/My Games/OpenMW/settings.cfg"), 1)).pack(side="left", padx=6)
     ttk.Button(c_grp, text="Edit custom_rules.json", command=lambda: open_in_pad(str(ensure_custom_rules()), 1)).pack(side="left")
     ttk.Button(c_grp, text="Backup openmw.cfg", command=lambda: (cp := Path(cfg_var.get())).is_file() and (shutil.copy2(cp, cp.with_name(f"openmw.cfg.{datetime.now().strftime('%Y%m%d_%H%M%S')}.bak")), status.set("Config backed up"))).pack(side="left", padx=6)
+    ttk.Button(c_grp, text="Restore .bak Backup...", command=lambda: _open_backup_manager(root, mods_var.get(), cfg_var.get(), lambda m: (run_scan(), status.set(m)))).pack(side="left", padx=(0, 6))
     ttk.Button(c_grp, text="Open Saves Folder", command=lambda: (sv := Path.home() / "Documents/My Games/OpenMW/saves").is_dir() and os.startfile(str(sv))).pack(side="left")
 
     foot = ttk.Frame(root, padding=(10, 4)); foot.pack(fill="x"); ttk.Label(foot, textvariable=status).pack(side="left")
