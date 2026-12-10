@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.8.1"
+APP_NAME, APP_VERSION = "ChitScript", "1.8.2"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -206,14 +206,20 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                             elif nm in {"getPluginValue","sendPluginCommand"} and not any("I.OpenMWNative.version" in ln for ln in lines):
                                 req_v = 4 if nm == "sendPluginCommand" else 3
                                 out.append(Finding("WARN", "CS072", mod, str(fp), idx+1, f"I.OpenMWNative.{nm} requires SDK v{req_v}+ without version check.", f"Check '(I.OpenMWNative.version or 0) >= {req_v}' first."))
-                    m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', raw)
-                    if m_req:
+                    m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', code)
+                    if m_req and "pcall" not in code:
                         mod_req = m_req.group(1)
-                        is_glob = _is_global_or_pcall(fp, mod_root, lines, idx)
-                        if is_glob and mod_req in ("openmw.ui", "openmw.input", "openmw.camera"):
+                        omw_ctx = ""
+                        for omw in mod_root.rglob("*.omwscripts"):
+                            for ol in omw.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+                                if ":" in ol and not ol.strip().startswith("#"):
+                                    c_part, p_part = ol.split(":", 1)
+                                    if p_part.strip().replace("\\", "/").lower() == fp.relative_to(mod_root).as_posix().lower():
+                                        omw_ctx = c_part.strip().upper()
+                        if omw_ctx == "GLOBAL" and mod_req in ("openmw.ui", "openmw.input", "openmw.camera"):
                             out.append(Finding("ERROR", "CS045", mod, str(fp), idx+1, f"'{mod_req}' cannot be required in a GLOBAL script.", "Move client API calls to a PLAYER or LOCAL script."))
-                        elif not is_glob and mod_req == "openmw.world":
-                            out.append(Finding("ERROR", "CS045", mod, str(fp), idx+1, "'openmw.world' cannot be required in a PLAYER/LOCAL script.", "Move world mutations to a GLOBAL script via core.sendGlobalEvent."))
+                        elif omw_ctx in ("PLAYER", "LOCAL", "NPC", "MENU") and mod_req == "openmw.world":
+                            out.append(Finding("ERROR", "CS045", mod, str(fp), idx+1, f"'openmw.world' cannot be required in a {omw_ctx} script.", "Move world mutations to a GLOBAL script via core.sendGlobalEvent."))
                     if re.search(r'\b(?:os\.execute|io\.popen)\s*\(', code):
                         out.append(Finding("ERROR", "CS044", mod, str(fp), idx+1, "Unsafe shell call in OpenMW Lua.", "Remove os.execute/io.popen."))
                     for rid, sev, rx, msg, hint in custom:
