@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.10.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.11.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -615,3 +615,31 @@ def restore_backup(bak_path: Path) -> Optional[str]:
         shutil.copy2(target, target.with_name(f"{target.name}.pre_restore.bak"))
     shutil.copy2(bak_path, target)
     return f"Restored {target.name} from {bak_path.name}"
+
+def summarize_vfs_conflicts(mods_dir: Path, cfg_file: Optional[Path]) -> dict:
+    raw = run_extra_tool("vfs", mods_dir, cfg_file)
+    pairs = {}
+    for f in raw:
+        pairs[f.mod_name] = pairs.get(f.mod_name, 0) + 1
+    ranked = sorted(pairs.items(), key=lambda x: x[1], reverse=True)
+    return {"total_overrides": len(raw), "pair_counts": ranked, "findings": raw}
+
+def format_vfs_matrix(summary: dict, fmt: str = "csv") -> str:
+    if fmt == "csv":
+        lines = ["Winner_Over_Loser,Override_File"]
+        for f in summary["findings"]:
+            rel = f.message.replace("Overrides '", "").split("' from ")[0]
+            lines.append(f'"{f.mod_name}","{rel}"')
+        return "\n".join(lines) + "\n"
+    lines = [
+        f"# {APP_NAME} v{APP_VERSION} VFS Override & Conflict Matrix",
+        f"**Total File Overrides:** {summary['total_overrides']}",
+        "",
+        "## Top Mod Override Pairs (Winner > Overridden)",
+    ]
+    for pair, cnt in summary["pair_counts"][:25]:
+        lines.append(f"- **{pair}:** {cnt} file(s)")
+    lines.extend(["", "## Detailed File Overrides"])
+    for f in summary["findings"]:
+        lines.append(f"- `{f.mod_name}`: {f.message}")
+    return "\n".join(lines) + "\n"

@@ -256,6 +256,11 @@ def launch_app(def_mods: str, def_cfg: str):
     d_grp = ttk.LabelFrame(tab_diag, text="Deep Diagnostics & Batch Repairs", padding=10); d_grp.pack(fill="x", pady=(0, 10))
     ttk.Button(d_grp, text="Analyze openmw.log Crashes", command=lambda: _run_tool("log")).pack(side="left")
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
+    def _export_vfs():
+        sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)
+        sp = filedialog.asksaveasfilename(defaultextension=".csv", initialfile="ChitScript_VFS_Conflicts.csv", filetypes=[("CSV Table", "*.csv"), ("Markdown Report", "*.md")])
+        if sp: Path(sp).write_text(format_vfs_matrix(sm, "md" if sp.endswith(".md") else "csv"), encoding="utf-8"); status.set(f"Exported {sm[\x27total_overrides\x27]} VFS overrides -> {Path(sp).name}")
+    ttk.Button(d_grp, text="Export VFS Matrix...", command=_export_vfs).pack(side="left", padx=(0, 6))
     ttk.Button(d_grp, text="Inspect Savegames (.omwsave)", command=lambda: _run_tool("saves")).pack(side="left")
     ttk.Button(d_grp, text="Auto-Fix All Safe Issues", command=lambda: (cnt := batch_auto_fix(findings, auto_fix_line, fix_master_order)) and (run_scan(), status.set(f"Auto-fixed {cnt} issue(s)"))).pack(side="left", padx=6)
     ttk.Button(d_grp, text="Fix All BOMs", command=lambda: (fixed := sum(1 for p in {Path(f.file_path) for f in findings if f.rule_id in ("CS010", "CS011", "CS014")} if strip_bom(p))) and (run_scan(), status.set(f"Fixed {fixed} BOM(s)"))).pack(side="left")
