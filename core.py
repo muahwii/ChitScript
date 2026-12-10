@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.27.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.28.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -204,10 +204,10 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
                             out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
                         for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
-                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
-                                out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v2.0.0 API docs."))
-                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
-                                req_v = 9 if nm in ("getLoadedPlugins", "getCareerStats", "triggerHapticPulse") else (8 if nm in ("incrementPluginConfigInt", "onEvent", "offEvent") else (7 if nm in ("getPluginConfigInt", "setPluginConfigInt") else (6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3)))))
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","beginProfile","endProfile","getHotspots","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
+                                out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v2.2.0 API docs."))
+                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","beginProfile","endProfile","getHotspots","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
+                                req_v = 10 if nm in ("beginProfile", "endProfile", "getHotspots") else (9 if nm in ("getLoadedPlugins", "getCareerStats", "triggerHapticPulse") else (8 if nm in ("incrementPluginConfigInt", "onEvent", "offEvent") else (7 if nm in ("getPluginConfigInt", "setPluginConfigInt") else (6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3))))))
                                 out.append(Finding("WARN", "CS072", mod, str(fp), idx+1, f"I.OpenMWNative.{nm} requires SDK v{req_v}+ without version check.", f"Check '(I.OpenMWNative.version or 0) >= {req_v}' first."))
                     m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', code)
                     if m_req and "pcall" not in code:
@@ -879,3 +879,61 @@ def analyze_overlay_telemetry(csv_path: Path) -> List[Finding]:
     if spikes > 0:
         out.append(Finding("WARN", "TEL02", "Telemetry", sp, 1, f"Detected {spikes} frame-time spike(s) > 33.3 ms (< 30 FPS) during recording.", "Check CS004 onFrame raycasts or heavy Lua scripts."))
     return out
+
+def _read_win32_shm(name: str, size: int = 4096) -> str:
+    if os.name != "nt": return ""
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.OpenFileMappingW.restype = ctypes.c_void_p
+        k32.MapViewOfFile.restype = ctypes.c_void_p
+        h = k32.OpenFileMappingW(0x0004, False, name)
+        if not h: return ""
+        ptr = k32.MapViewOfFile(h, 0x0004, 0, 0, size)
+        if not ptr:
+            k32.CloseHandle(ctypes.c_void_p(h))
+            return ""
+        raw = ctypes.string_at(ptr, size).split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        k32.UnmapViewOfFile(ctypes.c_void_p(ptr))
+        k32.CloseHandle(ctypes.c_void_p(h))
+        return raw
+    except Exception:
+        return ""
+
+def read_live_openmw_state() -> dict:
+    ps_raw = _read_win32_shm("Local\\OpenMW_PluginState", 4096)
+    ft_raw = _read_win32_shm("Local\\OpenMW_FrameTelemetry", 512)
+    kv = {}
+    for ln in ps_raw.splitlines():
+        if "=" in ln:
+            k, v = ln.split("=", 1)
+            kv[k.strip()] = v.strip()
+    for part in ft_raw.split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            kv[k.strip()] = v.strip()
+    kv["_connected"] = bool(ps_raw or ft_raw)
+    return kv
+
+def send_live_plugin_command(channel: str, payload: str = "") -> bool:
+    if os.name != "nt" or not channel: return False
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.OpenFileMappingW.restype = ctypes.c_void_p
+        k32.MapViewOfFile.restype = ctypes.c_void_p
+        h = k32.OpenFileMappingW(0x0002 | 0x0004, False, "Local\\OpenMW_PluginCmd")
+        if not h: return False
+        ptr = k32.MapViewOfFile(h, 0x0002 | 0x0004, 0, 0, 4096)
+        if not ptr:
+            k32.CloseHandle(ctypes.c_void_p(h))
+            return False
+        cur = ctypes.string_at(ptr, 4096).split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        seq = int(cur.split("|", 1)[0]) + 1 if "|" in cur and cur.split("|", 1)[0].isdigit() else 1
+        msg = f"{seq}|{channel}|{payload}".encode("utf-8")[:4095] + b"\x00"
+        ctypes.memmove(ptr, msg, len(msg))
+        k32.UnmapViewOfFile(ctypes.c_void_p(ptr))
+        k32.CloseHandle(ctypes.c_void_p(h))
+        return True
+    except Exception:
+        return False

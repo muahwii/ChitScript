@@ -132,6 +132,38 @@ def _open_overlay_customizer(parent, status_var):
         status_var.set(f"Saved overlay_config.ini to {wrote} OpenMW install(s)")
         win.destroy()
     ttk.Button(frm, text="Save & Hot-Reload Overlay", command=_save_ov).grid(row=len(fields), column=0, columnspan=2, pady=(10, 0))
+def _open_live_openmw(parent):
+    w = tk.Toplevel(parent); w.title("Live OpenMW Shared-Memory Link (Zero-Copy)"); w.geometry("680x440"); w.transient(parent)
+    hdr = ttk.Label(w, text="Connecting to Local\\OpenMW_PluginState...", font=("Segoe UI", 10, "bold"), padding=10); hdr.pack(anchor="w")
+    txt = tk.Text(w, font=("Consolas", 10), state="disabled", padx=10, pady=8); txt.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+    bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
+    ttk.Button(bar, text="Ping C++ Plugin", command=lambda: send_live_plugin_command("custom_ping", "chitscript_live")).pack(side="left")
+    ttk.Button(bar, text="Hot-Reload DLLs", command=lambda: send_live_plugin_command("RELOAD_DLLS", "")).pack(side="left", padx=6)
+    ttk.Button(bar, text="Close", command=w.destroy).pack(side="right")
+    alive = [True]
+    w.protocol("WM_DELETE_WINDOW", lambda: (alive.__setitem__(0, False), w.destroy()))
+    def _tick():
+        if not alive[0]: return
+        st = read_live_openmw_state()
+        if st.get("_connected"):
+            hdr.config(text=f"CONNECTED to openmw.exe | FPS: {st.get('fps', '?')} ({st.get('frameMs', '?')} ms) | RAM: {st.get('ramMB', '?')} MB")
+            lines = [
+                f"Loaded C++ Plugins : {st.get('loadedPlugins', '(none)')}",
+                f"Top Lua Hotspot    : {st.get('hotspotTop', '(none)')} ({st.get('hotspotUs', '0')} us)",
+                f"Career Stats       : Sessions={st.get('customPluginSessions','0')} | Hits={st.get('customPluginHits','0')} | Kills={st.get('customPluginKills','0')} | BestHit={st.get('customPluginBestHit','0')} DMG | Cells={st.get('customPluginCells','0')}",
+                f"Last Cell          : {st.get('customPluginLastCell', '(none)')}",
+                f"Last Plugin Reply  : {st.get('customPluginLastReply', '(none)')}",
+                "",
+                "--- Raw Shared-Memory Keys ---",
+                *(f"{k} = {v}" for k, v in sorted(st.items()) if not k.startswith("_"))
+            ]
+        else:
+            hdr.config(text="WAITING for openmw.exe (launch OpenMW with OpenMW_NativeLoader v2.2.0+)")
+            lines = ["Shared memory section Local\\OpenMW_PluginState is not active yet.", "Start OpenMW to stream live FPS, Lua hotspots, C++ plugins, and RPG stats here at 4 Hz."]
+        txt.config(state="normal"); txt.delete("1.0", "end"); txt.insert("1.0", "\n".join(lines)); txt.config(state="disabled")
+        w.after(250, _tick)
+    _tick()
+
 def _open_batch_preview(parent, items, cfg_str: str, on_applied):
     entries = [(f, p, tk.BooleanVar(value=True)) for f in items if (p := preview_finding_fix(f, cfg_str)) is not None]
     w = tk.Toplevel(parent); w.title(f"Batch Auto-Fix Preview ({len(entries)} fixable issue(s))"); w.geometry("820x560"); w.transient(parent); w.grab_set()
@@ -387,6 +419,7 @@ def launch_app(def_mods: str, def_cfg: str):
         findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree()
         status.set(f"NativeLoader Self-Check: {sc['overall']}/100 ({len(res)} finding(s))")
     ttk.Button(d_grp, text="Self-Check NativeLoader", command=_self_chk).pack(side="left", padx=(6, 0))
+    ttk.Button(d_grp, text="Live OpenMW", command=lambda: _open_live_openmw(root)).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
     def _export_vfs():
         sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)
