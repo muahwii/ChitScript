@@ -16,7 +16,7 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 
 ---
 
-## Audit Rule Reference (v1.18.0)
+## Audit Rule Reference (v1.18.1)
 
 | Rule | Severity | Description | Auto-Fix |
 | :--- | :--- | :--- | :--- |
@@ -44,6 +44,8 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 | **`CS070`** | `WARN` | Unguarded `I.OpenMWNative` call without `if I.OpenMWNative` check | Manual |
 | **`CS071`** | `ERROR` | Unknown `I.OpenMWNative.<method>` name (validates all 33 SDK v5 methods) | Manual |
 | **`CS072`** | `WARN` | `getPluginValue` (SDK v3+) or `sendPluginCommand` (SDK v4+) used without `I.OpenMWNative.version` check | Manual |
+| **CS073** | WARN | OpenMWNative_PluginEvent or OpenMWNative_SendCommand used without SDK v5+ version check | Manual |
+| **CS074** | WARN | Invalid value, range, or hex virtual key in OpenMW_Plugins\overlay_config.ini | Manual |
 | **`CS900`** | `CUSTOM` | Default rule ID for user-defined regex rules in `custom_rules.json` | Manual |
 | **`CS901`** | `INFO` | Default sample custom rule flagging debug `print()` statements | Manual |
 
@@ -52,7 +54,7 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 ## Quick Start
 
 ### Option A: Windows Standalone Executable (No Python Required)
-1. Download `ChitScript-v1.18.0-Win64.zip` from [Releases](https://github.com).
+1. Download `ChitScript-v1.18.1-Win64.zip` from [Releases](https://github.com).
 2. Extract anywhere and run **`ChitScript.exe`**.
 3. Select your **Mods Folder** (and optionally your **`openmw.cfg`**) and click **Scan**.
 
