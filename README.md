@@ -34,3 +34,6 @@ python ChitScript.py
 License
 
 MIT License — free to use, modify, and share.
+
+
+[![Buy Me a Skooma](https://img.shields.io/badge/Support-Buy%20Me%20a%20Skooma-72a4f2?logo=ko-fi&logoColor=white)](https://ko-fi.com/S6S41BUCJ8)
