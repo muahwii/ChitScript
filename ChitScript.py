@@ -34,6 +34,13 @@ def _open_lo_dialog(parent, cfg_str, on_saved):
     ttk.Button(b, text="Up", command=lambda: mv(-1)).pack(side="left")
     ttk.Button(b, text="Down", command=lambda: mv(1)).pack(side="left", padx=4)
     ttk.Button(b, text="Toggle", command=tog).pack(side="left")
+    def _exp_lo():
+        if sp := filedialog.asksaveasfilename(defaultextension=".txt", initialfile="loadorder_preset.txt", filetypes=[("Text Preset", "*.txt")]): export_load_order(cp, Path(sp))
+    def _imp_lo():
+        if sp := filedialog.askopenfilename(filetypes=[("Text Preset", "*.txt")]):
+            if import_load_order(cp, Path(sp)): w.destroy(); on_saved()
+    ttk.Button(b, text="Export .txt", command=_exp_lo).pack(side="left", padx=(6, 0))
+    ttk.Button(b, text="Import .txt", command=_imp_lo).pack(side="left", padx=4)
     ttk.Button(b, text="Save", command=sav).pack(side="right")
     ref(0)
 def _open_diff_modal(parent, f: Finding, cfg_str: str, on_applied):
