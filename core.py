@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.15.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.16.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -703,3 +703,22 @@ def format_profile_diff(d: dict) -> str:
         *(f"  ~ {x}" for x in (d["moved_plugins"][:40] or ["(none)"])),
     ]
     return "\n".join(lines) + "\n"
+
+def analyze_native_snapshot(snap_path: Path, mods_dir: Path) -> List[Finding]:
+    out = []
+    if not snap_path.is_file(): return out
+    txt = snap_path.read_text(encoding="utf-8-sig", errors="replace")
+    sp = str(snap_path)
+    if "Status: WAITING" in txt:
+        out.append(Finding("WARN", "NAT01", "NativeLoader", sp, 1, "Snapshot captured while openmw.exe was not running.", "Launch OpenMW and press [D] in OpenMW_NativeMonitor.exe."))
+    m_ver = re.search(r"apiVersion=(\d+)", txt)
+    if m_ver and int(m_ver.group(1)) < 5:
+        out.append(Finding("WARN", "NAT02", "NativeLoader", sp, 1, f"Outdated NativeLoader SDK v{m_ver.group(1)} detected (SDK v5 recommended).", "Update version.dll & OpenMW_LuaBridge.dll to v1.27.0+."))
+    for i, ln in enumerate(txt.splitlines(), 1):
+        if re.search(r"\[ERR|Failed|rejected|apiVersion <", ln, re.I):
+            out.append(Finding("ERROR", "NAT03", "NativeLoader", sp, i, ln.strip()[:200], "Check OpenMW_NativeLoader.log and plugin SDK version."))
+    if "[Loaded Plugins]" in txt and ".dll" not in txt.split("[Loaded Plugins]", 1)[1].split("[Loader Log Tail]", 1)[0]:
+        out.append(Finding("INFO", "NAT04", "NativeLoader", sp, 1, "No native .dll plugins found in OpenMW_Plugins\\.", "Place native plugins in OpenMW_Plugins\\ next to openmw.exe."))
+    if not out:
+        out.append(Finding("INFO", "NAT00", "NativeLoader", sp, 1, "NativeLoader snapshot healthy (SDK v5 active, zero bridge/loader errors).", "No action needed."))
+    return out

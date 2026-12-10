@@ -296,6 +296,10 @@ def launch_app(def_mods: str, def_cfg: str):
 
     d_grp = ttk.LabelFrame(tab_diag, text="Deep Diagnostics & Batch Repairs", padding=10); d_grp.pack(fill="x", pady=(0, 10))
     ttk.Button(d_grp, text="Analyze openmw.log Crashes", command=lambda: _run_tool("log")).pack(side="left")
+    def _scan_nat_snap():
+        if sp := filedialog.askopenfilename(title="Select OpenMW_Monitor_Snapshot.txt", filetypes=[("Monitor Snapshot", "*.txt")]):
+            res = analyze_native_snapshot(Path(sp), Path(mods_var.get())); findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree(); status.set(f"Analyzed snapshot: {Path(sp).name}")
+    ttk.Button(d_grp, text="Analyze Native Snapshot...", command=_scan_nat_snap).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
     def _export_vfs():
         sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)
