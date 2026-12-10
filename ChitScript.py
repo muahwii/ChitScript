@@ -381,6 +381,12 @@ def launch_app(def_mods: str, def_cfg: str):
         if sp := filedialog.askopenfilename(title="Select overlay_telemetry.csv", filetypes=[("Overlay Telemetry CSV", "*.csv")]):
             res = analyze_overlay_telemetry(Path(sp)); findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree(); status.set(f"Analyzed telemetry: {Path(sp).name}")
     ttk.Button(d_grp, text="Analyze Telemetry (.csv)...", command=_scan_tel).pack(side="left", padx=(6, 0))
+    def _self_chk():
+        res = verify_native_deployment()
+        sc = compute_health_score(res, "NativeLoader")
+        findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree()
+        status.set(f"NativeLoader Self-Check: {sc['overall']}/100 ({len(res)} finding(s))")
+    ttk.Button(d_grp, text="Self-Check NativeLoader", command=_self_chk).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
     def _export_vfs():
         sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)
