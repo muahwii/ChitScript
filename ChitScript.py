@@ -133,24 +133,38 @@ def _open_overlay_customizer(parent, status_var):
         win.destroy()
     ttk.Button(frm, text="Save & Hot-Reload Overlay", command=_save_ov).grid(row=len(fields), column=0, columnspan=2, pady=(10, 0))
 def _open_batch_preview(parent, items, cfg_str: str, on_applied):
-    plans = [p for f in items if (p := preview_finding_fix(f, cfg_str)) is not None]
-    w = tk.Toplevel(parent); w.title(f"Batch Auto-Fix Preview ({len(plans)} fixable issue(s))"); w.geometry("800x540"); w.transient(parent); w.grab_set()
-    ttk.Label(w, text=f"Found {len(plans)} safe auto-fix(es) across {len({str(p['target']) for p in plans})} file(s). Timestamped .bak backups are created automatically.", padding=10).pack(anchor="w")
+    entries = [(f, p, tk.BooleanVar(value=True)) for f in items if (p := preview_finding_fix(f, cfg_str)) is not None]
+    w = tk.Toplevel(parent); w.title(f"Batch Auto-Fix Preview ({len(entries)} fixable issue(s))"); w.geometry("820x560"); w.transient(parent); w.grab_set()
+    ttk.Label(w, text=f"Found {len(entries)} safe auto-fix(es) across {len({str(p['target']) for _, p, _ in entries})} file(s). Toggle individual fixes below (.bak backups created automatically).", padding=10).pack(anchor="w")
     txt = tk.Text(w, font=("Consolas", 9), wrap="none"); txt.pack(fill="both", expand=True, padx=10, pady=(0, 8))
-    if not plans:
+    apply_btn = None
+    def _sync_btn():
+        if apply_btn is not None:
+            cnt = sum(1 for _, _, v in entries if v.get())
+            apply_btn.config(text=f"Apply Selected ({cnt}/{len(entries)})", state="normal" if cnt > 0 else "disabled")
+    if not entries:
         txt.insert("1.0", "No auto-fixable findings in the current scan.\n")
     else:
-        for i, p in enumerate(plans, 1):
-            txt.insert("end", f"=== [{i}/{len(plans)}] {p['target'].name}: {p['problem']} ===\n{p['diff']}\n")
+        for i, (f, p, var) in enumerate(entries, 1):
+            cb = ttk.Checkbutton(txt, text=f"[{i}/{len(entries)}] {f.rule_id} | {p['target'].name}: {p['problem']}", variable=var, command=_sync_btn)
+            txt.window_create("end", window=cb)
+            txt.insert("end", f"\n{p['diff']}\n")
     txt.config(state="disabled")
     bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
-    def _apply_all():
+    def _set_all(val: bool):
+        for _, _, v in entries: v.set(val)
+        _sync_btn()
+    def _apply_sel():
         applied = 0
-        for f in list(items):
+        for f, _, v in entries:
+            if not v.get(): continue
             pl = preview_finding_fix(f, cfg_str)
             if pl: apply_previewed_fix(pl); applied += 1
         w.destroy(); on_applied(applied)
-    ttk.Button(bar, text=f"Apply All {len(plans)} Fix(es)", command=_apply_all, state="normal" if plans else "disabled").pack(side="left")
+    apply_btn = ttk.Button(bar, text=f"Apply Selected ({len(entries)}/{len(entries)})", command=_apply_sel, state="normal" if entries else "disabled")
+    apply_btn.pack(side="left")
+    ttk.Button(bar, text="Select All", command=lambda: _set_all(True), state="normal" if entries else "disabled").pack(side="left", padx=(8, 4))
+    ttk.Button(bar, text="Clear All", command=lambda: _set_all(False), state="normal" if entries else "disabled").pack(side="left")
     ttk.Button(bar, text="Close", command=w.destroy).pack(side="right")
 def _open_profile_diff(parent, cur_cfg_str: str):
     ca = Path(cur_cfg_str) if cur_cfg_str.strip() else None

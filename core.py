@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.23.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.24.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -204,10 +204,10 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
                             out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
                         for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
-                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
-                                out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v1.27.0 API docs."))
-                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
-                                req_v = 6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3))
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
+                                out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v1.44.0 API docs."))
+                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
+                                req_v = 7 if nm in ("getPluginConfigInt", "setPluginConfigInt") else (6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3)))
                                 out.append(Finding("WARN", "CS072", mod, str(fp), idx+1, f"I.OpenMWNative.{nm} requires SDK v{req_v}+ without version check.", f"Check '(I.OpenMWNative.version or 0) >= {req_v}' first."))
                     m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', code)
                     if m_req and "pcall" not in code:
@@ -589,7 +589,24 @@ def run_cli_audit(argv: List[str]) -> int:
     ap.add_argument("--fail-on-warn", action="store_true", help="Exit with code 1 if any WARN findings remain")
     ap.add_argument("--self-check", action="store_true", help="Audit local OpenMW_NativeLoader deployments and lua_mod/OpenMW_NativeBridge")
     ap.add_argument("--root", action="append", default=[], help="OpenMW install root for --self-check")
+    ap.add_argument("--telemetry", default="", help="Analyze an overlay_telemetry.csv frame-time log in headless CLI mode")
     args = ap.parse_args(argv)
+
+    if args.telemetry.strip():
+        tp = Path(args.telemetry).resolve()
+        if not tp.is_file():
+            print(f"[ChitScript] Error: telemetry CSV not found: {tp}", file=sys.stderr)
+            return 2
+        items = analyze_overlay_telemetry(tp)
+        sc = compute_health_score(items, tp.stem)
+        if args.json or args.md:
+            rep = format_health_report(sc, items, None, "json" if args.json else "md")
+            if args.out: Path(args.out).write_text(rep, encoding="utf-8", newline="\n")
+            print(rep)
+        else:
+            print(f"{APP_NAME} v{APP_VERSION} Telemetry | Health: {sc['overall']}/100 | Warns: {sc['counts']['WARN']} | Info: {sc['counts']['INFO']}")
+            for f in items: print(f"  [{f.severity}] {f.rule_id} {tp.name}: {f.message}")
+        return 1 if (args.fail_on_warn and any(f.severity in ("ERROR", "WARN") for f in items)) else 0
 
     if args.self_check:
         items = verify_native_deployment([Path(r) for r in args.root] if args.root else None)
@@ -812,7 +829,7 @@ def scaffold_native_bridge_mod(parent_dir: Path, mod_name: str) -> Path:
         "    if not data or not data.channel then return end\n"
         "end\n\n"
         "local function onUpdate(dt)\n"
-        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 6 then\n"
+        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 7 then\n"
         "        local val = I.OpenMWNative.getPluginValue('customPluginReady')\n"
         "    end\n"
         "end\n\n"
@@ -825,7 +842,7 @@ def scaffold_native_bridge_mod(parent_dir: Path, mod_name: str) -> Path:
         "local core = require('openmw.core')\n"
         "local I = require('openmw.interfaces')\n\n"
         "local function pingPlugin(payload)\n"
-        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 6 then\n"
+        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 7 then\n"
         "        I.OpenMWNative.sendPluginCommand('demo', payload or 'ping')\n"
         "    end\n"
         "end\n\n"
