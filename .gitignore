@@ -1,0 +1,7 @@
+build/
+dist/
+*.exe
+__pycache__/
+*.pyc
+chitscript_config.json
+chitscript_ignore.txt

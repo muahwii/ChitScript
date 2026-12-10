@@ -1,0 +1,224 @@
+﻿import os, re, shutil, sys, threading, tkinter as tk
+from datetime import datetime
+from pathlib import Path
+from tkinter import ttk, filedialog, simpledialog
+from core import *
+
+def _open_lo_dialog(parent, cfg_str, on_saved):
+    cp = Path(cfg_str)
+    if not cp.is_file(): return
+    other, plugs = [], []
+    for ln in cp.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+        st = ln.strip()
+        if st.lower().startswith("content="): plugs.append([True, st.split("=",1)[1].strip()])
+        elif st.lower().startswith("#content="): plugs.append([False, st.split("=",1)[1].strip()])
+        else: other.append(ln)
+    w = tk.Toplevel(parent); w.title(f"Load Order - {cp.name}"); w.geometry("540x500")
+    lb = tk.Listbox(w, font=("Consolas", 10)); lb.pack(fill="both", expand=True, padx=10, pady=8)
+    def ref(s=None):
+        lb.delete(0, "end")
+        for i, (en, nm) in enumerate(plugs): lb.insert("end", f"{i:03d} [{'x' if en else ' '}] {nm}")
+        if s is not None and 0 <= s < len(plugs): lb.selection_set(s); lb.see(s)
+    def mv(d):
+        s = lb.curselection()
+        if s and 0 <= s[0]+d < len(plugs): i = s[0]; plugs[i], plugs[i+d] = plugs[i+d], plugs[i]; ref(i+d)
+    def tog():
+        s = lb.curselection()
+        if s: plugs[s[0]][0] = not plugs[s[0]][0]; ref(s[0])
+    def sav():
+        shutil.copy2(cp, cp.with_name(f"openmw.cfg.{datetime.now().strftime('%Y%m%d_%H%M%S')}.bak"))
+        cp.write_text("\n".join(other + [f"{'' if e else '#'}content={n}" for e, n in plugs]) + "\n", encoding="utf-8", newline="\n")
+        if on_saved: on_saved()
+        w.destroy()
+    b = ttk.Frame(w, padding=8); b.pack(fill="x")
+    ttk.Button(b, text="Up", command=lambda: mv(-1)).pack(side="left")
+    ttk.Button(b, text="Down", command=lambda: mv(1)).pack(side="left", padx=4)
+    ttk.Button(b, text="Toggle", command=tog).pack(side="left")
+    ttk.Button(b, text="Save", command=sav).pack(side="right")
+    ref(0)
+def launch_app(def_mods: str, def_cfg: str):
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception: pass
+
+    root = tk.Tk(); root.title(f"{APP_NAME} {APP_VERSION}"); root.geometry("1300x800")
+    try:
+        ico_p = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "chitscript.ico"
+        if ico_p.is_file(): root.iconbitmap(str(ico_p))
+    except Exception: pass
+    style = ttk.Style()
+    if "vista" in style.theme_names(): style.theme_use("vista")
+
+    cfg_data = load_config()
+    mods_var, cfg_var = tk.StringVar(value=cfg_data.get("mods_dir", def_mods)), tk.StringVar(value=cfg_data.get("cfg_file", def_cfg))
+    bins = find_binaries(mods_var.get(), cfg_var.get())
+    omw_exe, omw_lnch, nexus_key = [cfg_data.get("openmw_exe") or bins["openmw"]], [cfg_data.get("launcher_exe") or bins["launcher"]], [cfg_data.get("nexus_api_key", "")]
+    active_only_var, search_var = tk.BooleanVar(value=cfg_data.get("active_only", True)), tk.StringVar(value="")
+    sev_vars = {s: tk.BooleanVar(value=cfg_data.get(f"sev_{s}", True)) for s in ("ERROR", "WARN", "INFO")}
+    status, ed_label, pos_var = tk.StringVar(value="Ready"), tk.StringVar(value="No file open"), tk.StringVar(value="Ln 1, Col 1")
+    findings, cur_file, scanning = [], [None], [False]
+
+    def _persist_cfg():
+        save_config({"mods_dir": mods_var.get(), "cfg_file": cfg_var.get(), "active_only": active_only_var.get(),
+                     "sev_ERROR": sev_vars["ERROR"].get(), "sev_WARN": sev_vars["WARN"].get(), "sev_INFO": sev_vars["INFO"].get(),
+                     "openmw_exe": omw_exe[0], "launcher_exe": omw_lnch[0], "nexus_api_key": nexus_key[0]})
+    root.protocol("WM_DELETE_WINDOW", lambda: (_persist_cfg(), root.destroy()))
+
+    def _launch_bin(slot, exe_name):
+        exe = slot[0]
+        if not exe or not Path(exe).is_file():
+            picked = filedialog.askopenfilename(title=f"Locate {exe_name}", filetypes=[(exe_name, exe_name), ("Executables", "*.exe")])
+            if not picked: return
+            slot[0] = exe = picked
+        _persist_cfg(); os.startfile(exe); status.set(f"Launched {Path(exe).name}")
+
+    top = ttk.Frame(root, padding=(10, 8)); top.pack(fill="x")
+    cur_p = Path(cfg_var.get()) if cfg_var.get().strip() else None
+    prof_map = {p.parent.name: str(p) for p in sorted(cur_p.parent.parent.glob("*/openmw.cfg"))} if (cur_p and cur_p.parent.parent.is_dir()) else {}
+    prof_var = tk.StringVar(value=cur_p.parent.name if cur_p else "")
+    if prof_map:
+        ttk.Label(top, text="Profile:").pack(side="left", padx=(0, 4))
+        cb = ttk.Combobox(top, textvariable=prof_var, values=list(prof_map.keys()), state="readonly", width=16); cb.pack(side="left", padx=(0, 12))
+        cb.bind("<<ComboboxSelected>>", lambda _e: (cfg_var.set(prof_map[prof_var.get()]), _persist_cfg(), status.set(f"Profile: {prof_var.get()}")))
+
+    scan_btn = ttk.Button(top, text="Scan (F5)"); scan_btn.pack(side="left")
+    ttk.Button(top, text="Play OpenMW", command=lambda: _launch_bin(omw_exe, "openmw.exe")).pack(side="right")
+    ttk.Button(top, text="Launcher", command=lambda: _launch_bin(omw_lnch, "openmw-launcher.exe")).pack(side="right", padx=(0, 6))
+
+    nb = ttk.Notebook(root); nb.pack(fill="both", expand=True, padx=10, pady=(0, 4))
+    tab_audit, tab_mods, tab_diag = ttk.Frame(nb, padding=6), ttk.Frame(nb, padding=12), ttk.Frame(nb, padding=12)
+    nb.add(tab_audit, text="  Audit & Editor  "); nb.add(tab_mods, text="  Mods & Load Order  "); nb.add(tab_diag, text="  Diagnostics & Config  ")
+    flt = ttk.Frame(tab_audit); flt.pack(fill="x", pady=(0, 6))
+    ttk.Checkbutton(flt, text="Active mods only", variable=active_only_var).pack(side="left", padx=(0, 10))
+    for s, txt in (("ERROR", "Errors"), ("WARN", "Warnings"), ("INFO", "Info")):
+        ttk.Checkbutton(flt, text=txt, variable=sev_vars[s], command=lambda: refresh_tree()).pack(side="left", padx=4)
+    ttk.Label(flt, text="Filter:").pack(side="left", padx=(14, 4))
+    ttk.Entry(flt, textvariable=search_var, width=28).pack(side="left")
+
+    paned = ttk.PanedWindow(tab_audit, orient="horizontal"); paned.pack(fill="both", expand=True)
+    left, right = ttk.Frame(paned), ttk.Frame(paned); paned.add(left, weight=11); paned.add(right, weight=10)
+    tw = ttk.Frame(left); tw.pack(fill="both", expand=True); sb = ttk.Scrollbar(tw, orient="vertical")
+    tree = ttk.Treeview(tw, columns=("sev", "rule", "mod", "line", "msg"), show="headings", yscrollcommand=sb.set)
+    sb.config(command=tree.yview); sb.pack(side="right", fill="y")
+    for c, t, w in [("sev","Sev",56), ("rule","Rule",54), ("mod","Mod",165), ("line","Line",46), ("msg","Message",310)]:
+        tree.heading(c, text=t); tree.column(c, width=w)
+    for tag, col in (("ERROR", "#b91c1c"), ("WARN", "#b45309"), ("INFO", "#1d4ed8")): tree.tag_configure(tag, foreground=col)
+    tree.pack(side="left", fill="both", expand=True)
+    detail = tk.Text(left, height=3, font=("Consolas", 9), wrap="word", padx=6, pady=4); detail.pack(fill="x", pady=(6, 0))
+
+    ed_top = ttk.Frame(right); ed_top.pack(fill="x", pady=(0, 4))
+    ttk.Label(ed_top, textvariable=ed_label, font=("Consolas", 9, "bold")).pack(side="left")
+    ttk.Label(ed_top, textvariable=pos_var, font=("Consolas", 9)).pack(side="right")
+    pw = ttk.Frame(right); pw.pack(fill="both", expand=True); ey = ttk.Scrollbar(pw, orient="vertical"); ey.pack(side="right", fill="y")
+    pad = tk.Text(pw, bg="#1e1e1e", fg="#d4d4d4", insertbackground="#ffffff", font=("Consolas", 10), undo=True, wrap="none", padx=8, pady=6, yscrollcommand=ey.set)
+    ey.config(command=pad.yview); pad.pack(side="left", fill="both", expand=True)
+    pad.tag_configure("hit", background="#264f78", foreground="#ffffff")
+    pad.bind("<KeyRelease>", lambda _e: pos_var.set(f"Ln {pad.index('insert').split('.')[0]}, Col {int(pad.index('insert').split('.')[1])+1}"))
+    def open_in_pad(p_str, ln=1):
+        p_obj = Path(p_str)
+        if not p_obj.is_file(): return
+        cur_file[0] = p_obj; nb.select(tab_audit)
+        ed_label.set(f"{p_obj.name} ({'UTF-8 BOM' if has_bom(p_obj) else 'UTF-8 No BOM'})")
+        pad.delete("1.0", "end"); pad.insert("1.0", p_obj.read_text(encoding="utf-8-sig", errors="replace"))
+        pad.tag_remove("hit", "1.0", "end"); pad.tag_add("hit", f"{ln}.0", f"{ln}.end"); pad.see(f"{ln}.0")
+
+    def save_pad():
+        t = cur_file[0] or (Path(sp) if (sp := filedialog.asksaveasfilename(defaultextension=".lua")) else None)
+        if not t: return
+        cur_file[0] = t; t.write_text(pad.get("1.0", "end-1c"), encoding="utf-8", newline="\n")
+        ed_label.set(f"{t.name} (UTF-8 No BOM)"); status.set(f"Saved {t.name}")
+
+    def auto_fix_all():
+        cnt = batch_auto_fix(findings, auto_fix_line, fix_master_order)
+        if cnt: run_scan(); status.set(f"Auto-fixed {cnt} issue(s)")
+        else: status.set("No auto-fixable issues found")
+
+    def auto_fix_sel():
+        if not tree.selection(): return auto_fix_all()
+        f = findings[int(tree.selection()[0])]
+        if f.rule_id in ("CS010", "CS011", "CS014"):
+            if strip_bom(Path(f.file_path)): return (run_scan(), status.set(f"Stripped UTF-8 BOM from {Path(f.file_path).name}"))
+        if f.rule_id in ("CS020", "CS021", "CS022", "CS023", "CS050", "CS060"):
+            res = fix_cfg_finding(f, cfg_var.get())
+            if res: return (run_scan(), status.set(res))
+            return status.set(f"No auto-fix for {f.rule_id}")
+        fixed = auto_fix_line(f.rule_id, pad.get(f"{f.line_num}.0", f"{f.line_num}.end"))
+        if not fixed: return status.set(f"No auto-fix for {f.rule_id}")
+        pad.delete(f"{f.line_num}.0", f"{f.line_num}.end"); pad.insert(f"{f.line_num}.0", fixed); save_pad(); run_scan(); status.set(f"Fixed & saved line {f.line_num}")
+
+    ed_bar = ttk.Frame(right); ed_bar.pack(fill="x", pady=(6, 0))
+    ttk.Button(ed_bar, text="Auto-Fix Selected", command=auto_fix_sel).pack(side="left")
+    ttk.Button(ed_bar, text="Auto-Fix All", command=auto_fix_all).pack(side="left", padx=4)
+    ttk.Button(ed_bar, text="Strip BOM", command=lambda: (cur_file[0] and strip_bom(cur_file[0]) and open_in_pad(str(cur_file[0]), 1))).pack(side="left", padx=4)
+    ttk.Button(ed_bar, text="Save (Ctrl+S)", command=save_pad).pack(side="right")
+    ttk.Button(ed_bar, text="Export...", command=lambda: (vis := [f for f in findings if sev_vars.get(f.severity, sev_vars["INFO"]).get()]) and (sp := filedialog.asksaveasfilename(defaultextension=".md", initialfile="ChitScript_Report.md")) and Path(sp).write_text(format_report(vis, "txt" if sp.endswith(".txt") else "md"), encoding="utf-8")).pack(side="right", padx=4)
+    def on_sel(_e):
+        if not tree.selection(): return
+        f = findings[int(tree.selection()[0])]
+        detail.delete("1.0", "end"); detail.insert("1.0", f"[{f.severity}] {f.rule_id}  {Path(f.file_path).name}:{f.line_num}\n{f.message}  |  Fix: {f.hint}")
+        open_in_pad(f.file_path, f.line_num)
+    tree.bind("<<TreeviewSelect>>", on_sel); root.bind("<Control-s>", lambda _e: save_pad())
+
+    ctx = tk.Menu(root, tearoff=0)
+    ctx.add_command(label="Open Mod Folder", command=lambda: os.startfile(str(Path(findings[int(tree.selection()[0])].file_path).parent)) if tree.selection() else None)
+    ctx.add_command(label="Open Nexus Page", command=lambda: (m := re.search(r"(https://www\.nexusmods\.com/[^\s)]+)", findings[int(tree.selection()[0])].message)) and __import__("webbrowser").open(m.group(1)) if tree.selection() else None)
+    ctx.add_command(label="Ignore Mod", command=lambda: (add_ignored_mod(findings[int(tree.selection()[0])].mod_name), refresh_tree()) if tree.selection() else None)
+    tree.bind("<Button-3>", lambda e: (tree.selection_set(tree.identify_row(e.y)) if tree.identify_row(e.y) else None, ctx.tk_popup(e.x_root, e.y_root)))
+
+    def refresh_tree(*_a):
+        tree.delete(*tree.get_children()); q, ign, shown = search_var.get().strip().lower(), load_ignored_mods(), 0
+        for i, f in enumerate(findings):
+            if f.mod_name.strip().lower() in ign or not sev_vars.get(f.severity, sev_vars["INFO"]).get(): continue
+            if q and q not in f"{f.rule_id} {f.mod_name} {f.file_path} {f.message}".lower(): continue
+            tree.insert("", "end", iid=str(i), values=(f.severity, f.rule_id, f.mod_name, f.line_num, f.message), tags=(f.severity,)); shown += 1
+        status.set(f"{shown} / {len(findings)} items")
+    search_var.trace_add("write", refresh_tree)
+
+    def run_scan():
+        if scanning[0]: return
+        _persist_cfg(); scanning[0] = True; tree.delete(*tree.get_children()); status.set("Scanning...")
+        threading.Thread(target=lambda: (res := scan_all(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None, active_only_var.get(), lambda m: root.after(0, status.set, m)), root.after(0, lambda: (findings.__setitem__(slice(None), res), refresh_tree(), scanning.__setitem__(0, False)))), daemon=True).start()
+    scan_btn.config(command=run_scan); root.bind("<F5>", lambda _e: run_scan())
+
+    def _run_tool(mode):
+        nb.select(tab_audit); status.set(f"Running {mode}...")
+        threading.Thread(target=lambda: (res := run_extra_tool(mode, Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None, nexus_key[0]), root.after(0, lambda: (findings.__setitem__(slice(None), res), refresh_tree()))), daemon=True).start()
+
+    m_grp = ttk.LabelFrame(tab_mods, text="Mod Updates & Installation", padding=10); m_grp.pack(fill="x", pady=(0, 10))
+    ttk.Button(m_grp, text="Check Mod Updates (Nexus)", command=lambda: _run_tool("updates")).pack(side="left")
+    ttk.Button(m_grp, text="Install / Update Mod Archive...", command=lambda: (arc := filedialog.askopenfilename(filetypes=[("Archives", "*.zip *.7z *.rar")])) and status.set(install_archive(Path(arc), Path(mods_var.get()), findings[int(tree.selection()[0])].mod_name if tree.selection() else None))).pack(side="left", padx=6)
+    ttk.Button(m_grp, text="Set Nexus API Key...", command=lambda: (k := simpledialog.askstring("Nexus API Key", "Personal API Key:", initialvalue=nexus_key[0], parent=root)) is not None and (nexus_key.__setitem__(0, k.strip()), _persist_cfg(), status.set("Saved API Key"))).pack(side="left")
+
+    lo_grp = ttk.LabelFrame(tab_mods, text="Plugins & Folder Tools", padding=10); lo_grp.pack(fill="x")
+    ttk.Button(lo_grp, text="Manage Plugin Load Order...", command=lambda: _open_lo_dialog(root, cfg_var.get(), run_scan)).pack(side="left")
+    ttk.Button(lo_grp, text="Mod Folder Size & File Stats", command=lambda: _run_tool("stats")).pack(side="left", padx=6)
+    ttk.Button(lo_grp, text="Open Mods Folder", command=lambda: os.startfile(mods_var.get()) if os.path.isdir(mods_var.get()) else None).pack(side="left")
+    ttk.Button(lo_grp, text="Reset Ignored Mods", command=lambda: (clear_ignored_mods(), refresh_tree(), status.set("Ignored list cleared"))).pack(side="left", padx=6)
+    p_grp = ttk.LabelFrame(tab_diag, text="Paths & Configuration", padding=10); p_grp.pack(fill="x", pady=(0, 10))
+    for lbl, var, is_dir in [("Mods Folder:", mods_var, True), ("openmw.cfg:", cfg_var, False)]:
+        row = ttk.Frame(p_grp); row.pack(fill="x", pady=3); ttk.Label(row, text=lbl, width=12).pack(side="left")
+        ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True, padx=4)
+        ttk.Button(row, text="Browse...", command=(lambda v=var: v.set(filedialog.askdirectory() or v.get())) if is_dir else (lambda v=var: v.set(filedialog.askopenfilename() or v.get()))).pack(side="left")
+
+    d_grp = ttk.LabelFrame(tab_diag, text="Deep Diagnostics & Batch Repairs", padding=10); d_grp.pack(fill="x", pady=(0, 10))
+    ttk.Button(d_grp, text="Analyze openmw.log Crashes", command=lambda: _run_tool("log")).pack(side="left")
+    ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
+    ttk.Button(d_grp, text="Inspect Savegames (.omwsave)", command=lambda: _run_tool("saves")).pack(side="left")
+    ttk.Button(d_grp, text="Auto-Fix All Safe Issues", command=lambda: (cnt := batch_auto_fix(findings, auto_fix_line, fix_master_order)) and (run_scan(), status.set(f"Auto-fixed {cnt} issue(s)"))).pack(side="left", padx=6)
+    ttk.Button(d_grp, text="Fix All BOMs", command=lambda: (fixed := sum(1 for p in {Path(f.file_path) for f in findings if f.rule_id in ("CS010", "CS011", "CS014")} if strip_bom(p))) and (run_scan(), status.set(f"Fixed {fixed} BOM(s)"))).pack(side="left")
+
+    c_grp = ttk.LabelFrame(tab_diag, text="Quick File Editors & Shortcuts", padding=10); c_grp.pack(fill="x")
+    ttk.Button(c_grp, text="Edit openmw.cfg", command=lambda: open_in_pad(cfg_var.get(), 1)).pack(side="left")
+    ttk.Button(c_grp, text="Edit settings.cfg", command=lambda: open_in_pad(str(Path.home() / "Documents/My Games/OpenMW/settings.cfg"), 1)).pack(side="left", padx=6)
+    ttk.Button(c_grp, text="Edit custom_rules.json", command=lambda: open_in_pad(str(ensure_custom_rules()), 1)).pack(side="left")
+    ttk.Button(c_grp, text="Backup openmw.cfg", command=lambda: (cp := Path(cfg_var.get())).is_file() and (shutil.copy2(cp, cp.with_name(f"openmw.cfg.{datetime.now().strftime('%Y%m%d_%H%M%S')}.bak")), status.set("Config backed up"))).pack(side="left", padx=6)
+    ttk.Button(c_grp, text="Open Saves Folder", command=lambda: (sv := Path.home() / "Documents/My Games/OpenMW/saves").is_dir() and os.startfile(str(sv))).pack(side="left")
+
+    foot = ttk.Frame(root, padding=(10, 4)); foot.pack(fill="x"); ttk.Label(foot, textvariable=status).pack(side="left")
+    root.mainloop()
+
+if __name__ == "__main__":
+    dm = r"C:\Morrowind Remastered\mods" if os.path.isdir(r"C:\Morrowind Remastered\mods") else os.getcwd()
+    dc = r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg" if os.path.isfile(r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg") else ""
+    launch_app(dm, dc)

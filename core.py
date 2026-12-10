@@ -1,0 +1,387 @@
+import configparser, json, os, re, shutil, struct, subprocess, sys, urllib.request, webbrowser, zipfile
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import List, Optional, Set
+
+APP_NAME, APP_VERSION = "ChitScript", "1.5.0"
+BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
+IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
+CONFIG_FILE = BASE_DIR / "chitscript_config.json"
+CUSTOM_RULES_FILE = BASE_DIR / "custom_rules.json"
+SKIP_DIRS = {"textures", "meshes", "sound", "music", "video", "icons", "fonts", "bookart", "splash"}
+
+@dataclass
+class Finding:
+    severity: str
+    rule_id: str
+    mod_name: str
+    file_path: str
+    line_num: int
+    message: str
+    hint: str
+
+RULES = [
+    ("CS001", "ERROR", re.compile(r"\bnearby\.castRenderingRay\s*\("), "not_input",
+     "castRenderingRay() called outside input/pcall/GLOBAL.", "Use nearby.asyncCastRenderingRay() or wrap in pcall()."),
+    ("CS002", "ERROR", re.compile(r"\bI\.UI\.setHudVisibility\s*\(\s*(?:true|false)\s*\)"), "",
+     "setHudVisibility() expects a table argument.", "Pass a visibility table instead of a boolean."),
+    ("CS003", "WARN", re.compile(r"\bWeapon\.TYPE\.ShortBlade\b(?!OneHand|TwoWide)"), "",
+     "Deprecated Weapon.TYPE.ShortBlade enum.", "Replace with Weapon.TYPE.ShortBladeOneHand."),
+    ("CS004", "WARN", re.compile(r"\bnearby\.castRay\s*\("), "in_onframe",
+     "Synchronous castRay() inside onFrame.", "Throttle raycasts or move to onUpdate."),
+    ("CS005", "INFO", re.compile(r"\bI\.Combat\.addOnHitHandler\s*\("), "",
+     "Verify addOnHitHandler hook map compatibility.", "Confirm handler signature matches OpenMW 0.49+."),
+]
+
+HANDLER_FIXES = {k.lower(): k for k in (
+    "onUpdate", "onFrame", "onActive", "onInactive", "onSave", "onLoad", "onInit",
+    "onKeyPress", "onKeyRelease", "onMouseButtonPress", "onMouseButtonRelease", "onConsoleCommand"
+)}
+
+def has_bom(p: Path) -> bool:
+    try:
+        with open(p, "rb") as f: return f.read(3) == b"\xef\xbb\xbf"
+    except Exception: return False
+
+def strip_bom(p: Path) -> bool:
+    if not p.is_file() or not has_bom(p): return False
+    p.write_bytes(p.read_bytes()[3:])
+    return True
+
+def load_config() -> dict:
+    try: return json.loads(CONFIG_FILE.read_text(encoding="utf-8")) if CONFIG_FILE.is_file() else {}
+    except Exception: return {}
+
+def save_config(data: dict):
+    try: CONFIG_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    except Exception: pass
+
+def load_ignored_mods() -> Set[str]:
+    if not IGNORE_FILE.is_file(): return set()
+    return {ln.strip().lower() for ln in IGNORE_FILE.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.strip() and not ln.startswith("#")}
+
+def add_ignored_mod(mod: str):
+    if mod.strip().lower() not in load_ignored_mods():
+        cur = IGNORE_FILE.read_text(encoding="utf-8") if IGNORE_FILE.is_file() else "# Ignored Mods\n"
+        IGNORE_FILE.write_text(cur.rstrip() + "\n" + mod.strip() + "\n", encoding="utf-8")
+
+def clear_ignored_mods():
+    if IGNORE_FILE.is_file(): IGNORE_FILE.unlink()
+
+def ensure_custom_rules() -> Path:
+    if not CUSTOM_RULES_FILE.is_file():
+        CUSTOM_RULES_FILE.write_text(json.dumps([{"id": "CS901", "severity": "INFO", "pattern": "\\bprint\\s*\\(", "message": "Debug print() statement.", "hint": "Remove debug print() before release."}], indent=2), encoding="utf-8")
+    return CUSTOM_RULES_FILE
+def parse_cfg(cfg_file: Optional[Path]):
+    data_dirs, content, bsa = [], [], []
+    if not cfg_file or not cfg_file.is_file(): return data_dirs, content, bsa
+    for idx, raw in enumerate(cfg_file.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
+        ln = raw.strip()
+        if not ln or ln.startswith("#") or "=" not in ln: continue
+        k, v = [x.strip().strip('"').strip("'") for x in ln.split("=", 1)]
+        kl = k.lower()
+        if kl == "data": data_dirs.append((idx, Path(v)))
+        elif kl == "content": content.append((idx, v))
+        elif kl == "fallback-archive": bsa.append((idx, v))
+    return data_dirs, content, bsa
+
+def _read_masters(p: Path) -> List[str]:
+    out = []
+    try:
+        with open(p, "rb") as f:
+            hdr = f.read(16)
+            if len(hdr) < 16 or hdr[:4] != b"TES3": return out
+            pay = f.read(min(struct.unpack("<I", hdr[4:8])[0], 65536))
+            pos = 0
+            while pos + 8 <= len(pay):
+                tag, slen = pay[pos:pos+4], struct.unpack("<I", pay[pos+4:pos+8])[0]
+                if tag == b"MAST": out.append(pay[pos+8:pos+8+slen].rstrip(b"\x00").decode("utf-8", errors="ignore"))
+                pos += 8 + slen
+    except Exception: pass
+    return out
+
+def audit_cfg_and_health(cfg_file: Optional[Path]) -> List[Finding]:
+    out = []
+    if not cfg_file or not cfg_file.is_file(): return out
+    raw_dirs, content, bsa = parse_cfg(cfg_file)
+    valid_dirs, seen_c, loaded = [], set(), set()
+    for idx, d in raw_dirs:
+        if d.is_dir(): valid_dirs.append(d)
+        else: out.append(Finding("ERROR", "CS020", "openmw.cfg", str(cfg_file), idx, f"Missing data folder: {d}", "Fix or remove dead data= path."))
+    for idx, v in bsa:
+        if valid_dirs and not any((d / v).is_file() for d in valid_dirs):
+            out.append(Finding("WARN", "CS023", "openmw.cfg", str(cfg_file), idx, f"Missing BSA: {v}", "Verify BSA filename."))
+    for idx, v in content:
+        vl = v.lower()
+        if vl in seen_c: out.append(Finding("WARN", "CS021", "openmw.cfg", str(cfg_file), idx, f"Duplicate plugin: {v}", "Remove duplicate content= line."))
+        seen_c.add(vl)
+        pf = next((d / v for d in reversed(valid_dirs) if (d / v).is_file()), None)
+        if valid_dirs and not pf:
+            out.append(Finding("ERROR", "CS022", "openmw.cfg", str(cfg_file), idx, f"Missing plugin: {v}", "Ensure plugin is in an active data= folder."))
+        elif pf and pf.suffix.lower() in {".esp", ".esm", ".omwaddon", ".omwgame"}:
+            for m in _read_masters(pf):
+                if m.lower() not in loaded:
+                    out.append(Finding("ERROR", "CS060", v, str(cfg_file), idx, f"'{v}' requires master '{m}' loaded above it.", f"Move content={m} above content={v}."))
+        loaded.add(vl)
+    for d in valid_dirs:
+        files_cnt = 0
+        for r, _, files in os.walk(d):
+            for fn in files:
+                files_cnt += 1
+                if fn.lower().endswith(".omwscripts") and fn.lower() not in seen_c:
+                    out.append(Finding("WARN", "CS050", d.name, str(Path(r)/fn), 1, f"Unreferenced '{fn}' (not in content=).", f"Add content={fn} to openmw.cfg."))
+        if not files_cnt:
+            out.append(Finding("INFO", "CS051", d.name, str(d), 1, f"Empty data folder '{d.name}'.", "Remove empty data= entry."))
+    return out
+
+def _is_global_or_pcall(fpath: Path, mod_root: Path, lines: List[str], idx: int) -> bool:
+    if fpath.as_posix().lower().endswith(("/global.lua", "_global.lua")): return True
+    if re.search(r"\bpcall\s*\(", " ".join(lines[max(0, idx-2):idx+1])): return True
+    for m in mod_root.rglob("*.omwscripts"):
+        try:
+            if any(ln.split("#",1)[0].strip().lower().startswith("global:") and fpath.name.lower() in ln.lower() for ln in m.read_text(encoding="utf-8-sig", errors="ignore").splitlines()):
+                return True
+        except Exception: pass
+    return False
+
+def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False, progress_cb=None) -> List[Finding]:
+    out = audit_cfg_and_health(cfg_file)
+    if not mods_dir.exists(): return out
+    active_names = {d.name.lower() for _, d in parse_cfg(cfg_file)[0]} if active_only else set()
+    custom = []
+    if CUSTOM_RULES_FILE.is_file():
+        try: custom = [(r.get("id","CS900"), r.get("severity","INFO"), re.compile(r["pattern"]), r.get("message",""), r.get("hint","")) for r in json.loads(CUSTOM_RULES_FILE.read_text(encoding="utf-8"))]
+        except Exception: pass
+    scanned = 0
+    for root, dirs, files in os.walk(mods_dir):
+        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS]
+        rp = Path(root)
+        try:
+            rel_parts = rp.relative_to(mods_dir).parts
+            mod = rel_parts[0] if rel_parts else mods_dir.name
+            mod_root = mods_dir / mod if rel_parts else mods_dir
+        except Exception: mod, mod_root = mods_dir.name, mods_dir
+        if active_only and active_names and mod.lower() not in active_names: continue
+        for fn in files:
+            low = fn.lower()
+            if not low.endswith((".lua", ".omwscripts", ".yaml")): continue
+            fp = rp / fn; scanned += 1
+            if progress_cb and scanned % 30 == 0: progress_cb(f"Scanning... ({scanned} files)")
+            if low.endswith(".yaml") and has_bom(fp):
+                out.append(Finding("ERROR", "CS014", mod, str(fp), 1, "YAML l10n has UTF-8 BOM.", "Strip BOM."))
+            elif low.endswith(".omwscripts") and low != "builtin.omwscripts":
+                if has_bom(fp): out.append(Finding("ERROR", "CS011", mod, str(fp), 1, ".omwscripts has UTF-8 BOM.", "Strip BOM."))
+                for i, raw in enumerate(fp.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
+                    ln = raw.strip()
+                    if not ln or ln.startswith("#"): continue
+                    if ":" not in ln: out.append(Finding("ERROR", "CS012", mod, str(fp), i, f"Malformed entry: {ln}", "Use CONTEXT: path.lua")); continue
+                    rel_s = ln.split(":", 1)[1].strip().replace("/", os.sep)
+                    if not ((fp.parent / rel_s).is_file() or (mod_root / rel_s).is_file()):
+                        out.append(Finding("ERROR", "CS013", mod, str(fp), i, f"Missing script: {rel_s}", "Check script path."))
+            elif low.endswith(".lua"):
+                if has_bom(fp): out.append(Finding("WARN", "CS010", mod, str(fp), 1, "Lua file has UTF-8 BOM.", "Strip BOM."))
+                lines = fp.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+                depth = 0
+                for idx, raw in enumerate(lines):
+                    code = re.sub(r'(["\'])(?:\\.|(?!\1).)*\1|--.*$', " ", raw)
+                    for t in re.findall(r'\b(function|if|for|while|repeat|until|end)\b', code):
+                        depth += 1 if t in ("function","if","for","while","repeat") else -1
+                    if raw.strip().startswith("--"): continue
+                    ctx = " ".join(lines[max(0, idx-40):idx+1]).lower()
+                    for rid, sev, rx, guard, msg, hint in RULES:
+                        if not rx.search(raw): continue
+                        if guard == "not_input" and (_is_global_or_pcall(fp, mod_root, lines, idx) or any(k in ctx for k in ("mouse","key","input","button","press"))): continue
+                        if guard == "in_onframe" and "onframe" not in ctx: continue
+                        out.append(Finding(sev, rid, mod, str(fp), idx+1, msg, hint))
+                    m_h = re.search(r'\b([Oo][Nn][A-Za-z0-9_]+)\s*=', code)
+                    if m_h and m_h.group(1).lower() in HANDLER_FIXES and m_h.group(1) != HANDLER_FIXES[m_h.group(1).lower()]:
+                        out.append(Finding("WARN", "CS040", mod, str(fp), idx+1, f"Handler '{m_h.group(1)}' should be '{HANDLER_FIXES[m_h.group(1).lower()]}'.", "Fix handler casing."))
+                    if re.search(r'\bI\.OpenMWNative\b', code) and mod.lower() != "openmw_nativebridge":
+                        if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
+                            out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
+                        for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText"}:
+                                out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v0.5 API docs."))
+                    if re.search(r'\b(?:os\.execute|io\.popen)\s*\(', code):
+                        out.append(Finding("ERROR", "CS044", mod, str(fp), idx+1, "Unsafe shell call in OpenMW Lua.", "Remove os.execute/io.popen."))
+                    for rid, sev, rx, msg, hint in custom:
+                        if rx.search(raw): out.append(Finding(sev, rid, mod, str(fp), idx+1, msg, hint))
+                if depth != 0:
+                    out.append(Finding("ERROR", "CS030", mod, str(fp), len(lines), f"Unbalanced Lua blocks (net depth {depth}).", "Check for missing or extra 'end'."))
+    return out
+def auto_fix_line(rule_id: str, line: str) -> Optional[str]:
+    if rule_id == "CS003": return line.replace("Weapon.TYPE.ShortBlade", "Weapon.TYPE.ShortBladeOneHand")
+    if rule_id == "CS001" and "pcall" not in line:
+        ind = line[:len(line) - len(line.lstrip())]
+        m = re.match(r"^(local\s+)?([A-Za-z0-9_.,\s]+?)\s*=\s*nearby\.castRenderingRay\s*\((.*)\)\s*$", line.strip())
+        if m: return f"{ind}{m.group(1) or ''}_ok, {m.group(2).strip()} = pcall(nearby.castRenderingRay, {m.group(3).strip()})"
+    if rule_id == "CS040":
+        m = re.search(r"\b([Oo][Nn][A-Za-z0-9_]+)(\s*=)", line)
+        if m and m.group(1).lower() in HANDLER_FIXES:
+            return line[:m.start(1)] + HANDLER_FIXES[m.group(1).lower()] + line[m.end(1):]
+    return None
+
+def fix_master_order(cfg_path: Path, plugin: str, master: str) -> bool:
+    if not cfg_path.is_file(): return False
+    lines = cfg_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    pi = next((i for i, l in enumerate(lines) if l.strip().lower() == f"content={plugin.lower()}"), -1)
+    mi = next((i for i, l in enumerate(lines) if l.strip().lower() == f"content={master.lower()}"), -1)
+    if pi == -1: return False
+    if mi > pi: lines.insert(pi, lines.pop(mi))
+    elif mi == -1: lines.insert(pi, f"content={master}")
+    else: return False
+    cfg_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n"); return True
+
+def format_report(items: List[Finding], fmt: str = "md") -> str:
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M")
+    if fmt == "md":
+        return f"# {APP_NAME} v{APP_VERSION} Report ({ts})\n**Total:** {len(items)}\n\n" + "\n".join(f"- **[{f.severity}] `{f.rule_id}`** `{f.mod_name}` `{Path(f.file_path).name}:{f.line_num}` â€” {f.message}" for f in items) + "\n"
+    return f"=== {APP_NAME} v{APP_VERSION} Report ({ts}) | Total: {len(items)} ===\n\n" + "\n".join(f"[{f.severity}] {f.rule_id} | {f.mod_name} | {Path(f.file_path).name}:{f.line_num} -> {f.message}" for f in items) + "\n"
+
+def find_binaries(mods_dir: str, cfg_file: str) -> dict:
+    roots = [Path(r"C:\Morrowind Remastered"), Path(r"C:\OpenMW"), Path(r"C:\Program Files\OpenMW")]
+    for s in (mods_dir, cfg_file):
+        if s: roots.extend(list(Path(s).parents)[:3])
+    res = {"openmw": "", "launcher": ""}
+    for r in roots:
+        if not r or not r.is_dir(): continue
+        for exe, k in (("openmw.exe", "openmw"), ("openmw-launcher.exe", "launcher")):
+            if not res[k] and (r / exe).is_file(): res[k] = str(r / exe)
+    return res
+
+def run_extra_tool(mode: str, mods_dir: Path, cfg_file: Optional[Path], api_key: str = "") -> List[Finding]:
+    out = []
+    dirs = [d for _, d in parse_cfg(cfg_file)[0] if d.is_dir()]
+    if mode == "log":
+        logp = Path.home() / "Documents/My Games/OpenMW/openmw.log"
+        if not logp.is_file(): return out
+        for i, raw in enumerate(logp.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+            if not re.search(r'(Lua error|Failed to load|Error:|Exception|\[E\])', raw, re.I): continue
+            fp, ln, mod = str(logp), i, "openmw.log"
+            m = re.search(r'([A-Za-z0-9_./\\-]+\.lua):(\d+)', raw)
+            if m:
+                rel, ln = m.group(1).replace("\\", "/").lstrip("/"), int(m.group(2))
+                for d in reversed(dirs):
+                    if (d / rel).is_file(): fp, mod = str(d / rel), d.name; break
+            out.append(Finding("ERROR", "LOG01", mod, fp, ln, raw.strip()[:220], "Jump to script/log line."))
+    elif mode == "vfs":
+        owners = {}
+        for d in dirs:
+            for r, _, files in os.walk(d):
+                for fn in files:
+                    if Path(fn).suffix.lower() not in {".lua", ".omwscripts", ".yaml", ".esp", ".omwaddon"}: continue
+                    fp = Path(r) / fn; rel = fp.relative_to(d).as_posix().lower()
+                    if rel in owners: out.append(Finding("INFO", "VFS01", f"{d.name} > {owners[rel]}", str(fp), 1, f"Overrides '{rel}' from {owners[rel]}", str(fp)))
+                    owners[rel] = d.name
+    elif mode == "saves":
+        sdir = Path.home() / "Documents/My Games/OpenMW/saves"
+        act = {v.lower() for _, v in parse_cfg(cfg_file)[1]}
+        for sp in sorted(sdir.rglob("*.omwsave"), key=lambda p: p.stat().st_mtime, reverse=True)[:25] if sdir.is_dir() else []:
+            deps = list(dict.fromkeys(m.group(1).decode("utf-8", "ignore") for m in re.finditer(rb'([A-Za-z0-9 _().\-\[\]]+\.(?:esm|esp|omwaddon|omwgame))\x00', sp.read_bytes()[:131072], re.I)))
+            miss = [x for x in deps if act and x.lower() not in act]
+            out.append(Finding("WARN" if miss else "INFO", "SAVE01" if miss else "SAVE00", sp.parent.name, str(sp), 1, f"{sp.name}: missing {', '.join(miss)}" if miss else f"{sp.name}: all {len(deps)} plugins active", "Verify plugins in openmw.cfg."))
+    elif mode == "stats":
+        for d in dirs:
+            files = [Path(r)/fn for r, _, fs in os.walk(d) for fn in fs]
+            mb = sum(f.stat().st_size for f in files if f.is_file()) / (1024*1024)
+            out.append(Finding("INFO", "STAT", d.name, str(d), 1, f"{mb:.1f} MB ({len(files)} files)", str(d)))
+    elif mode == "updates":
+        if not api_key.strip(): return [Finding("WARN", "UPD00", "Nexus API", str(mods_dir), 1, "No Nexus API key set.", "Click Set Nexus API Key.")]
+        for meta in mods_dir.glob("*/meta.ini"):
+            cp = configparser.ConfigParser(interpolation=None); cp.read(meta, encoding="utf-8-sig")
+            mid, ver = cp.get("General", "modid", fallback="").strip(), cp.get("General", "version", fallback="").strip()
+            if not mid or mid == "0" or not ver: continue
+            try:
+                req = urllib.request.Request(f"https://nexusmods.com{mid}.json", headers={"apikey": api_key.strip(), "User-Agent": "ChitScript"})
+                latest = str(json.loads(urllib.request.urlopen(req, timeout=8).read().decode()).get("version", "")).strip()
+                if tuple(int(x) for x in re.findall(r"\d+", latest)) > tuple(int(x) for x in re.findall(r"\d+", ver)):
+                    out.append(Finding("WARN", "UPD01", meta.parent.name, str(meta), 1, f"Update: v{ver} -> v{latest} (https://nexusmods.com{mid}?tab=files)", "Download & click Install Mod Archive."))
+            except Exception: pass
+    return out
+
+def install_archive(arc: Path, mods_dir: Path, mod_name: Optional[str] = None) -> str:
+    stage = mods_dir / f"_stage_{arc.stem}"
+    shutil.rmtree(stage, ignore_errors=True); stage.mkdir(parents=True, exist_ok=True)
+    if arc.suffix.lower() == ".zip":
+        with zipfile.ZipFile(arc, "r") as z: z.extractall(stage)
+    else:
+        sz = next((p for p in (Path(r"C:\Program Files\7-Zip\7z.exe"), Path(r"C:\Program Files (x86)\7-Zip\7z.exe")) if p.is_file()), None)
+        if not sz: shutil.rmtree(stage, ignore_errors=True); return "7-Zip not found for .7z/.rar"
+        subprocess.run([str(sz), "x", str(arc), f"-o{stage}", "-y"], check=True, stdout=subprocess.DEVNULL)
+    root = next(iter(stage.iterdir())) if len(list(stage.iterdir())) == 1 and next(iter(stage.iterdir())).is_dir() else stage
+    if (root / "Data Files").is_dir(): root = root / "Data Files"
+    dest = mods_dir / (mod_name.strip() if mod_name else re.sub(r"-\d+-[\d-]+.*$", "", arc.stem).strip() or arc.stem)
+    shutil.copytree(root, dest, dirs_exist_ok=True); shutil.rmtree(stage, ignore_errors=True)
+    return f"Installed {arc.name} -> {dest.name}"
+
+def _backup_cfg(cfg: Path):
+    bak = cfg.with_name(cfg.name + ".autofix.bak")
+    if cfg.is_file() and not bak.exists():
+        bak.write_bytes(cfg.read_bytes())
+
+def fix_cfg_finding(f: Finding, cfg_override: str = "") -> Optional[str]:
+    cfg = Path(cfg_override) if (f.rule_id == "CS050" and cfg_override) else Path(f.file_path)
+    if not cfg.is_file(): return None
+    lines = cfg.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    if f.rule_id == "CS060":
+        m = re.search(r"'([^']+)' requires master '([^']+)'", f.message)
+        if m and fix_master_order(cfg, m.group(1), m.group(2)):
+            return f"Reordered '{m.group(2)}' above '{m.group(1)}'"
+        return None
+    if f.rule_id == "CS050":
+        fn = Path(f.file_path).name
+        if fn.lower() == "builtin.omwscripts": return None
+        if any(l.strip().lower() == f"content={fn.lower()}" for l in lines): return None
+        _backup_cfg(cfg)
+        lines.append(f"content={fn}")
+        cfg.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        return f"Registered content={fn}"
+    li = f.line_num - 1
+    if not (0 <= li < len(lines)): return None
+    raw = lines[li].strip()
+    if f.rule_id == "CS020" and raw.lower().startswith("data="):
+        if "&&" in lines[li]:
+            cand = lines[li].replace("&&", "&")
+            d_str = cand.split("=", 1)[1].strip().strip('"').strip("'")
+            if Path(d_str).is_dir():
+                _backup_cfg(cfg)
+                lines[li] = cand
+                cfg.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+                return "Fixed '&&' typo in data= path"
+        _backup_cfg(cfg)
+        lines.pop(li)
+        cfg.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        return "Removed missing data= path"
+    if f.rule_id in ("CS021", "CS022", "CS023"):
+        _backup_cfg(cfg)
+        lines.pop(li)
+        cfg.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        return f"Removed invalid entry ({f.rule_id})"
+    return None
+
+def batch_auto_fix(findings: List[Finding], auto_fn, master_fn) -> int:
+    by_file, cfg_line_fixes, masters, cnt = {}, [], [], 0
+    bom_files = set()
+    for f in findings:
+        if f.rule_id in ("CS010", "CS011", "CS014"): bom_files.add(Path(f.file_path))
+        elif f.rule_id == "CS060": masters.append(f)
+        elif f.rule_id in ("CS020", "CS021", "CS022", "CS023"): cfg_line_fixes.append(f)
+        elif f.rule_id in ("CS001", "CS003", "CS040"): by_file.setdefault(Path(f.file_path), []).append(f)
+    for bf in bom_files:
+        if strip_bom(bf): cnt += 1
+    for fp, items in by_file.items():
+        if not fp.is_file(): continue
+        lines = fp.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        changed = False
+        for f in sorted(items, key=lambda x: x.line_num, reverse=True):
+            if 0 <= f.line_num - 1 < len(lines):
+                p = auto_fn(f.rule_id, lines[f.line_num - 1])
+                if p and p != lines[f.line_num - 1]: lines[f.line_num - 1] = p; changed = True; cnt += 1
+        if changed: fp.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    for f in sorted(cfg_line_fixes, key=lambda x: x.line_num, reverse=True):
+        if fix_cfg_finding(f): cnt += 1
+    for f in masters:
+        m = re.search(r"'([^']+)' requires master '([^']+)'", f.message)
+        if m and master_fn(Path(f.file_path), m.group(1), m.group(2)): cnt += 1
+    return cnt
