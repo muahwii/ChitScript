@@ -255,7 +255,20 @@ def launch_app(def_mods: str, def_cfg: str):
     foot = ttk.Frame(root, padding=(10, 4)); foot.pack(fill="x"); ttk.Label(foot, textvariable=status).pack(side="left")
     root.mainloop()
 
+def _attach_parent_console():
+    if os.name == "nt" and (sys.stdout is None or sys.stderr is None):
+        try:
+            import ctypes
+            if ctypes.windll.kernel32.AttachConsole(-1):
+                sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+                sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+        except Exception:
+            pass
+
 if __name__ == "__main__":
+    if any(a in ("--cli", "-h", "--help") for a in sys.argv[1:]):
+        _attach_parent_console()
+        sys.exit(run_cli_audit(sys.argv[1:]))
     dm = r"C:\Morrowind Remastered\mods" if os.path.isdir(r"C:\Morrowind Remastered\mods") else os.getcwd()
     dc = r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg" if os.path.isfile(r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg") else ""
     launch_app(dm, dc)

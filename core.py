@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.8.7"
+APP_NAME, APP_VERSION = "ChitScript", "1.9.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -536,3 +536,57 @@ def format_health_report(score_data: dict, items: List[Finding], delta: Optional
         lines.append(f"- **{c}:** {v}/100{cd}")
     lines.extend(["", format_report(items, "md")])
     return "\n".join(lines)
+
+def run_cli_audit(argv: List[str]) -> int:
+    import argparse
+    ap = argparse.ArgumentParser(prog="ChitScript --cli", description="Headless OpenMW static auditor & health scorer")
+    ap.add_argument("--cli", action="store_true", help="Run in headless CLI / CI mode")
+    ap.add_argument("target", nargs="?", default=".", help="Mods folder or single mod directory to audit")
+    ap.add_argument("--cfg", default="", help="Optional path to openmw.cfg")
+    ap.add_argument("--active-only", action="store_true", help="Audit only active mods listed in --cfg")
+    ap.add_argument("--json", action="store_true", help="Output JSON health & findings report")
+    ap.add_argument("--md", action="store_true", help="Output Markdown health & findings report")
+    ap.add_argument("--out", default="", help="Write report to file path")
+    ap.add_argument("--auto-fix", action="store_true", help="Apply safe auto-fixes with timestamped .bak backups before scoring")
+    ap.add_argument("--fail-on-warn", action="store_true", help="Exit with code 1 if any WARN findings remain")
+    args = ap.parse_args(argv)
+
+    tdir = Path(args.target).resolve()
+    if not tdir.is_dir():
+        print(f"[ChitScript] Error: target directory not found: {tdir}", file=sys.stderr)
+        return 2
+    cfg_p = Path(args.cfg).resolve() if args.cfg.strip() else None
+    if cfg_p and not cfg_p.is_file():
+        print(f"[ChitScript] Error: openmw.cfg not found: {cfg_p}", file=sys.stderr)
+        return 2
+
+    items = scan_all(tdir, cfg_p, args.active_only)
+    fixed_cnt = 0
+    if args.auto_fix:
+        for f in items:
+            plan = preview_finding_fix(f, str(cfg_p) if cfg_p else "")
+            if plan:
+                apply_previewed_fix(plan)
+                fixed_cnt += 1
+        if fixed_cnt:
+            items = scan_all(tdir, cfg_p, args.active_only)
+
+    prof = cfg_p.parent.name if cfg_p else tdir.name
+    sc = compute_health_score(items, prof)
+    dl = record_and_compare_history(sc)
+    fmt = "json" if args.json else "md"
+    rep = format_health_report(sc, items, dl, fmt)
+    if args.out:
+        Path(args.out).write_text(rep, encoding="utf-8", newline="\n")
+    if args.json or args.md:
+        print(rep)
+    else:
+        d_str = f" ({dl['overall_delta']:+d} vs prev)" if dl else ""
+        fix_str = f" | Auto-fixed: {fixed_cnt}" if args.auto_fix else ""
+        print(f"ChitScript v{APP_VERSION} CLI | Health: {sc['overall']}/100{d_str} | Errors: {sc['counts']['ERROR']} | Warns: {sc['counts']['WARN']} | Info: {sc['counts']['INFO']}{fix_str}")
+        for f in items:
+            if f.severity in ("ERROR", "WARN"):
+                print(f"  [{f.severity}] {f.rule_id} {f.mod_name} {Path(f.file_path).name}:{f.line_num} -> {f.message}")
+    if sc["counts"]["ERROR"] > 0 or (args.fail_on_warn and sc["counts"]["WARN"] > 0):
+        return 1
+    return 0
