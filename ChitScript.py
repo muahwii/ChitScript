@@ -99,6 +99,39 @@ def _open_rule_tester(parent):
     ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
     _run_test()
 
+def _open_overlay_customizer(parent, status_var):
+    targets = [Path(r"C:\OpenMW 0.51.0\OpenMW_Plugins\overlay_config.ini"), Path(r"C:\Morrowind Remastered\mods\OpenMW\OpenMW\OpenMW_Plugins\overlay_config.ini")]
+    active = next((p for p in targets if p.is_file()), targets[0])
+    cur = {}
+    if active.is_file():
+        for ln in active.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            if "=" in ln: k, v = ln.split("=", 1); cur[k.strip()] = v.strip()
+    win = tk.Toplevel(parent); win.title("OpenMW_Overlay.dll Config Customizer"); win.geometry("460x420"); win.transient(parent)
+    frm = ttk.Frame(win, padding=12); frm.pack(fill="both", expand=True)
+    fields = [
+        ("visible", cur.get("visible", "1")), ("mini", cur.get("mini", "0")), ("showEventToast", cur.get("showEventToast", "1")),
+        ("theme", cur.get("theme", "0")), ("corner", cur.get("corner", "0")),
+        ("keyToggle", cur.get("keyToggle", "0x76")), ("keyTheme", cur.get("keyTheme", "0x77")),
+        ("keyCorner", cur.get("keyCorner", "0x78")), ("keyMini", cur.get("keyMini", "0x79")),
+        ("widgetKey", cur.get("widgetKey", "customPluginLastReply")), ("widgetLabel", cur.get("widgetLabel", "Plugin")), ("widgetMax", cur.get("widgetMax", "0")),
+        ("bindKey", cur.get("bindKey", "0x0")), ("bindCmd", cur.get("bindCmd", "")),
+    ]
+    vars_map = {}
+    for r, (k, d) in enumerate(fields):
+        ttk.Label(frm, text=k, width=16).grid(row=r, column=0, sticky="w", pady=2)
+        sv = tk.StringVar(value=d); vars_map[k] = sv
+        ttk.Entry(frm, textvariable=sv, width=34).grid(row=r, column=1, sticky="ew", pady=2)
+    def _save_ov():
+        body = "\r\n".join(f"{k}={sv.get().strip()}" for k, sv in vars_map.items()) + "\r\n"
+        wrote = 0
+        for p in targets:
+            if p.parent.parent.is_dir():
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(body.encode("utf-8"))
+                wrote += 1
+        status_var.set(f"Saved overlay_config.ini to {wrote} OpenMW install(s)")
+        win.destroy()
+    ttk.Button(frm, text="Save & Hot-Reload Overlay", command=_save_ov).grid(row=len(fields), column=0, columnspan=2, pady=(10, 0))
 def _open_profile_diff(parent, cur_cfg_str: str):
     ca = Path(cur_cfg_str) if cur_cfg_str.strip() else None
     if not ca or not ca.is_file(): return
@@ -309,6 +342,7 @@ def launch_app(def_mods: str, def_cfg: str):
         if not res: res = [Finding("INFO", "NAT00", "NativeLoader", ".", 1, "All deployed OpenMW_NativeLoader binaries, Lua bridge scripts, and overlay_config.ini passed 100/100.", "No action needed.")]
         findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree(); status.set(f"Self-check complete ({len(res)} result(s))")
     ttk.Button(d_grp, text="Verify NativeLoader Install", command=_verify_nat).pack(side="left", padx=(6, 0))
+    ttk.Button(d_grp, text="Overlay Config...", command=lambda: _open_overlay_customizer(root, status)).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
     def _export_vfs():
         sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)
