@@ -6,24 +6,53 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 
 ---
 
-## Real Problems ChitScript Catches & Fixes
+## Key Features
 
-* **Silent UTF-8 BOM Encoding Bugs (`CS010`, `CS014`):** Detects UTF-8 Byte Order Marks in `.lua`, `.yaml` (`l10n`), and `.omwscripts` files—a common issue that causes OpenMW's YAML parser to fail silently and display raw variable keys in-game—and strips them cleanly in UTF-8 No-BOM.
-* **Broken `openmw.cfg` Paths & Typo Detection (`CS020`):** Flags missing `data=` folders immediately (such as `&&` vs `&` folder name typos or leftover uninstalled mod paths) so you know when OpenMW is silently skipping assets.
-* **Unreferenced `.omwscripts` & Load-Order Checks (`CS050`):** Spots active mod folders containing `.omwscripts` files that aren't registered in `content=`, plus checks missing plugin masters and load-order conflicts.
-* **OpenMW 0.49 vs. 0.50/0.51 API Compatibility (`CS001`–`CS005`):** Audits `.lua` scripts for version-specific OpenMW API calls, deprecated handlers, and `addOnHitHandler` hook compatibility.
-* **VFS Override & Conflict Inspection:** Shows which mod wins file overrides across your active `data=` stack.
-* **`openmw.log` Crash & Error Analyzer:** Parses your `openmw.log` to pinpoint which specific Lua script or plugin threw an error or warning.
-* **Savegame Dependency Checker:** Inspects `.omwsave` files to verify required plugins against your active load order.
-* **Built-In UTF-8 No-BOM Editor & One-Click Auto-Fixer:** Double-click any flagged line to jump straight to that file and line number, fix it in place, or batch-strip BOMs and export clean audit reports (`.txt` / `.json` / `.csv`).
-* **Profile Switcher, Archive Installer & Game Launcher:** Switch `openmw.cfg` profiles, install mod archives (`.zip`, `.7z`, `.rar`), manage plugin load order, and launch OpenMW or the OpenMW Launcher directly from the toolbar.
+* **Silent UTF-8 BOM Encoding Fixes:** Detects and strips UTF-8 Byte Order Marks in `.lua`, `.yaml` (`l10n`), and `.omwscripts` files in UTF-8 No-BOM.
+* **`openmw.cfg` & Master Dependency Auditing:** Flags missing `data=` folders, missing BSAs, duplicate or missing `content=` plugins, unreferenced `.omwscripts`, and out-of-order plugin masters with one-click auto-fixes.
+* **OpenMW 0.49�0.51+ & `OpenMW_NativeLoader` Lua Auditing:** Validates OpenMW Lua API signatures, handler casing, `GLOBAL` vs. `PLAYER`/`LOCAL` `require()` contexts, and all 32 `I.OpenMWNative` methods.
+* **VFS Override, `openmw.log` & Savegame Inspection:** Tracks VFS file overrides, pinpoints `openmw.log` script/plugin errors, and checks `.omwsave` plugin dependencies.
+* **Built-In UTF-8 No-BOM Editor & Batch Auto-Fixer:** Jump directly to flagged lines, apply automated fixes with `.bak` backups, and export `.txt` / `.json` / `.csv` audit reports.
+
+---
+
+## Audit Rule Reference (v1.7.0)
+
+| Rule | Severity | Description | Auto-Fix |
+| :--- | :--- | :--- | :--- |
+| **`CS001`** | `ERROR` | Unguarded `nearby.castRenderingRay()` outside input context | Wraps in `pcall()` |
+| **`CS002`** | `ERROR` | `I.UI.setHudVisibility()` called with boolean instead of visibility table | Manual |
+| **`CS003`** | `WARN` | Deprecated `Weapon.TYPE.ShortBlade` enum | Replaces with `ShortBladeOneHand` |
+| **`CS004`** | `WARN` | Synchronous `nearby.castRay()` inside `onFrame` | Manual |
+| **`CS005`** | `INFO` | `I.Combat.addOnHitHandler()` hook map signature reminder | Manual |
+| **`CS010`** | `WARN` | `.lua` file contains a UTF-8 BOM | Strips BOM |
+| **`CS011`** | `ERROR` | `.omwscripts` file contains a UTF-8 BOM | Strips BOM |
+| **`CS012`** | `ERROR` | Malformed `.omwscripts` entry (missing `CONTEXT: path.lua`) | Manual |
+| **`CS013`** | `ERROR` | Script path referenced in `.omwscripts` does not exist | Manual |
+| **`CS014`** | `ERROR` | YAML `l10n` file contains a UTF-8 BOM | Strips BOM |
+| **`CS020`** | `ERROR` | Missing `data=` directory in `openmw.cfg` | Repairs `&&` typos |
+| **`CS021`** | `WARN` | Duplicate `content=` plugin entry in `openmw.cfg` | Removes duplicate |
+| **`CS022`** | `ERROR` | Missing `content=` plugin file in active `data=` stack | Removes missing entry |
+| **`CS023`** | `WARN` | Missing BSA archive (`fallback-archive=`) in `openmw.cfg` | Removes missing entry |
+| **`CS030`** | `ERROR` | Unbalanced Lua control blocks (`function`/`if`/`for`/`while`/`repeat`/`end`) | Manual |
+| **`CS040`** | `WARN` | Incorrect engine handler casing (e.g., `OnUpdate` vs. `onUpdate`) | Fixes handler casing |
+| **`CS044`** | `ERROR` | Unsafe shell call (`os.execute` or `io.popen`) in OpenMW Lua | Manual |
+| **`CS045`** | `ERROR` | Context mismatch (`openmw.ui`/`input`/`camera` in `GLOBAL`, or `openmw.world` in `PLAYER`/`LOCAL`) | Manual |
+| **`CS050`** | `WARN` | Unreferenced `.omwscripts` in active mod folder not registered in `content=` | Appends `content=` |
+| **`CS051`** | `INFO` | Empty `data=` directory with no files | Manual |
+| **`CS060`** | `ERROR` | Plugin master loaded below dependent plugin in `openmw.cfg` | Reorders master above |
+| **`CS070`** | `WARN` | Unguarded `I.OpenMWNative` call without `if I.OpenMWNative` check | Manual |
+| **`CS071`** | `ERROR` | Unknown `I.OpenMWNative.<method>` name (validates all 32 SDK v4 methods) | Manual |
+| **`CS072`** | `WARN` | `getPluginValue` (SDK v3+) or `sendPluginCommand` (SDK v4+) used without `I.OpenMWNative.version` check | Manual |
+| **`CS900`** | `CUSTOM` | Default rule ID for user-defined regex rules in `custom_rules.json` | Manual |
+| **`CS901`** | `INFO` | Default sample custom rule flagging debug `print()` statements | Manual |
 
 ---
 
 ## Quick Start
 
 ### Option A: Windows Standalone Executable (No Python Required)
-1. Download `ChitScript-v1.3.1-Win64.zip` from [Releases](https://github.com).
+1. Download `ChitScript-v1.7.0-Win64.zip` from [Releases](https://github.com).
 2. Extract anywhere and run **`ChitScript.exe`**.
 3. Select your **Mods Folder** (and optionally your **`openmw.cfg`**) and click **Scan**.
 
@@ -38,10 +67,4 @@ python ChitScript.py
 ---
 
 ## License
-MIT License — free to use, modify, and share.
-
-## OpenMW_NativeLoader Support (v1.6.0)
-- **CS070 (WARN):** Flags unguarded I.OpenMWNative calls missing an if I.OpenMWNative fallback check.
-- **CS071 (ERROR):** Validates all 32 I.OpenMWNative method names against the OpenMW_NativeLoader v1.25.0 API.
-- **CS072 (WARN):** Flags SDK v3/v4 calls (getPluginValue, sendPluginCommand) missing an I.OpenMWNative.version guard.
-- **CS045 (ERROR):** Catches OpenMW Lua script context mismatches (e.g., requiring openmw.ui in GLOBAL or openmw.world in PLAYER/LOCAL).
+MIT License � free to use, modify, and share.
