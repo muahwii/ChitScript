@@ -433,6 +433,25 @@ def launch_app(def_mods: str, def_cfg: str):
     ttk.Button(lo_grp, text="Mod Folder Size & File Stats", command=lambda: _run_tool("stats")).pack(side="left", padx=6)
     ttk.Button(lo_grp, text="Open Mods Folder", command=lambda: os.startfile(mods_var.get()) if os.path.isdir(mods_var.get()) else None).pack(side="left")
     ttk.Button(lo_grp, text="Reset Ignored Mods", command=lambda: (clear_ignored_mods(), refresh_tree(), status.set("Ignored list cleared"))).pack(side="left", padx=6)
+    def _cfg_snap():
+        cp = Path(cfg_var.get())
+        if not cp.is_file(): return
+        bk = backup_openmw_cfg(cp)
+        status.set(f"Saved load-order snapshot -> {bk.name}")
+    def _cfg_rest():
+        cp = Path(cfg_var.get())
+        if not cp.is_file(): return
+        bdir = cp.parent / "chitscript_cfg_backups"
+        if sp := filedialog.askopenfilename(initialdir=str(bdir if bdir.is_dir() else cp.parent), title="Restore openmw.cfg Snapshot", filetypes=[("CFG Backup", "*.bak *.cfg")]):
+            shutil.copy2(sp, cp); run_scan(); status.set(f"Restored {Path(sp).name} -> {cp.name}")
+    def _pkg_mod():
+        md = Path(mods_var.get())
+        if not md.is_dir(): return
+        if sp := filedialog.asksaveasfilename(defaultextension=".zip", initialfile=f"{md.name}-Release.zip", filetypes=[("ZIP Archive", "*.zip")]):
+            n = package_mod_release(md, Path(sp)); status.set(f"Packaged {n} clean file(s) -> {Path(sp).name}")
+    ttk.Button(lo_grp, text="Backup cfg", command=_cfg_snap).pack(side="left")
+    ttk.Button(lo_grp, text="Restore cfg...", command=_cfg_rest).pack(side="left", padx=(6, 0))
+    ttk.Button(lo_grp, text="Package Mod .zip...", command=_pkg_mod).pack(side="left", padx=(6, 0))
     health_state = [compute_health_score([], "default"), None]
     h_grp = ttk.LabelFrame(tab_diag, text="Modlist Health Score & History", padding=10); h_grp.pack(fill="x", pady=(0, 10))
     h_lbl = ttk.Label(h_grp, text="Overall Health: --/100 (Run Scan F5 to compute)", font=("Consolas", 10, "bold")); h_lbl.pack(anchor="w")

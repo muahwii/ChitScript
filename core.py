@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.30.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.0.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -937,3 +937,24 @@ def send_live_plugin_command(channel: str, payload: str = "") -> bool:
         return True
     except Exception:
         return False
+
+def backup_openmw_cfg(cfg_path: Path) -> Path:
+    bdir = cfg_path.parent / "chitscript_cfg_backups"
+    bdir.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    dst = bdir / f"{cfg_path.stem}_{ts}.cfg.bak"
+    shutil.copy2(cfg_path, dst)
+    return dst
+
+def package_mod_release(mod_dir: Path, out_zip: Path) -> int:
+    import zipfile
+    count = 0
+    with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p in sorted(mod_dir.rglob("*")):
+            if not p.is_file(): continue
+            rel = p.relative_to(mod_dir)
+            if any(part.startswith(".") or part == "__pycache__" for part in rel.parts): continue
+            if p.suffix.lower() in (".bak", ".tmp", ".log"): continue
+            zf.write(p, arcname=str(Path(mod_dir.name) / rel))
+            count += 1
+    return count
