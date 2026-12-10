@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.7.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.8.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -396,3 +396,132 @@ def batch_auto_fix(findings: List[Finding], auto_fn, master_fn) -> int:
         m = re.search(r"'([^']+)' requires master '([^']+)'", f.message)
         if m and master_fn(Path(f.file_path), m.group(1), m.group(2)): cnt += 1
     return cnt
+
+import difflib
+
+HISTORY_FILE = BASE_DIR / "scan_history.json"
+
+RULE_DOCS = {
+    "CS001": ("Unguarded nearby.castRenderingRay() outside input handlers.", "OpenMW 0.49+ restricts rendering raycasts to input contexts and throws a Lua error in update/onFrame."),
+    "CS002": ("Deprecated I.UI.setHudVisibility(bool) signature.", "OpenMW 0.49+ replaced boolean HUD toggles with mode-based visibility APIs."),
+    "CS003": ("Legacy Weapon.TYPE.ShortBlade enum constant.", "OpenMW renamed ShortBlade to ShortBladeOneHand; the old key returns nil."),
+    "CS004": ("nearby.castRay() executed inside onFrame.", "Physics raycasts every rendered frame cause severe frame-time spikes."),
+    "CS005": ("Combat.addOnHitHandler usage detected.", "Confirm hit callbacks guard against nil attackers or non-actor targets."),
+    "CS010": ("UTF-8 Byte Order Mark (BOM) in .lua script.", "Leading BOM bytes (EF BB BF) can break Lua chunk loaders."),
+    "CS011": ("UTF-8 Byte Order Mark (BOM) in .omwscripts manifest.", "BOM bytes on line 1 corrupt the context prefix, causing OpenMW to skip the script."),
+    "CS012": ("Malformed .omwscripts entry missing 'CONTEXT: path.lua'.", "OpenMW ignores malformed manifest lines and disables the script."),
+    "CS013": ("Script path listed in .omwscripts does not exist in VFS.", "Missing Lua files log startup errors and prevent the mod from initializing."),
+    "CS014": ("UTF-8 Byte Order Mark (BOM) in YAML localization file.", "YAML parsers reject leading BOM characters, breaking localized strings."),
+    "CS020": ("Dead or typoed data= directory path in openmw.cfg.", "Non-existent data folders cause missing meshes, textures, plugins, and scripts."),
+    "CS021": ("Duplicate content= plugin entry in openmw.cfg.", "Duplicate content lines clutter load order resolution."),
+    "CS022": ("Active content= plugin not found in any data= folder.", "OpenMW refuses to start or drops missing plugins when an active file is absent."),
+    "CS023": ("Missing fallback-archive= BSA file in openmw.cfg.", "Missing BSAs cause yellow exclamation-mark missing meshes and textures."),
+    "CS030": ("Unbalanced Lua block keywords (if/for/while/function vs end).", "Syntax errors prevent OpenMW from compiling the Lua file."),
+    "CS040": ("Incorrect casing on OpenMW engine event/interface handler.", "OpenMW callbacks are case-sensitive; wrong casing means the handler never fires."),
+    "CS044": ("Blocked os.execute() or io.popen() call in OpenMW Lua.", "OpenMW sandboxes Lua and throws an immediate runtime error on shell calls."),
+    "CS045": ("Blocked os.remove/rename/exit or io.open/lines call.", "Direct filesystem/process APIs are stripped from OpenMW's Lua VM."),
+    "CS050": ("Unregistered .omwscripts or plugin in active data= folder.", "OpenMW only loads files explicitly listed via content= in openmw.cfg."),
+    "CS051": ("Empty data= folder in openmw.cfg.", "Empty data entries slow VFS indexing and indicate leftover mod folders."),
+    "CS060": ("Plugin loaded above one of its required masters.", "OpenMW requires all masters to appear earlier in content= order."),
+    "CS070": ("Unguarded I.OpenMWNative access without presence check.", "Mods crash on vanilla OpenMW unless guarded with 'if I.OpenMWNative then'."),
+    "CS071": ("Unknown I.OpenMWNative method name.", "Calling an undefined bridge symbol raises an attempt-to-call-nil error."),
+    "CS072": ("Deprecated or mismatched OpenMW_NativeLoader SDK pattern.", "Keeps Lua scripts aligned with OpenMW_NativeLoader v1.25.0+ contracts."),
+    "CS900": ("Custom project rule match from custom_rules.json.", "User-defined audit rule triggered for modlist-specific standards."),
+    "CS901": ("Custom regex rule warning from custom_rules.json.", "User-defined pattern rule flagged a potential compatibility issue."),
+}
+
+def get_rule_explanation(rule_id: str) -> tuple:
+    return RULE_DOCS.get(rule_id, ("Static audit rule violation detected.", "Resolving this prevents runtime warnings or load-order conflicts in OpenMW."))
+
+def create_timestamped_backup(target: Path) -> Optional[Path]:
+    if not target.is_file(): return None
+    bak = target.with_name(f"{target.name}.{datetime.now().strftime('%Y%m%d_%H%M%S')}.bak")
+    shutil.copy2(target, bak)
+    return bak
+def preview_finding_fix(f: Finding, cfg_override: str = "") -> Optional[dict]:
+    prob, why = get_rule_explanation(f.rule_id)
+    if f.rule_id in ("CS010", "CS011", "CS014"):
+        p = Path(f.file_path)
+        if not p.is_file() or not has_bom(p): return None
+        diff = f"--- {p.name} (UTF-8 BOM)\n+++ {p.name} (UTF-8 No BOM)\n@@ -1 +1 @@\n-<EF BB BF> UTF-8 BOM\n+Clean UTF-8 No BOM\n"
+        return {"target": p, "mode": "bom", "problem": prob, "why": why, "diff": diff, "new_text": None}
+    if f.rule_id in ("CS001", "CS003", "CS040"):
+        p = Path(f.file_path)
+        if not p.is_file(): return None
+        old_txt = p.read_text(encoding="utf-8-sig", errors="replace")
+        lines, li = old_txt.splitlines(), f.line_num - 1
+        if not (0 <= li < len(lines)): return None
+        fixed_ln = auto_fix_line(f.rule_id, lines[li])
+        if not fixed_ln or fixed_ln == lines[li]: return None
+        new_lines = list(lines); new_lines[li] = fixed_ln
+        new_txt = "\n".join(new_lines) + "\n"
+        diff = "".join(difflib.unified_diff(old_txt.splitlines(True), new_txt.splitlines(True), fromfile=f"a/{p.name}", tofile=f"b/{p.name}", n=2))
+        return {"target": p, "mode": "text", "problem": prob, "why": why, "diff": diff, "new_text": new_txt}
+    if f.rule_id in ("CS020", "CS021", "CS022", "CS023", "CS050", "CS060"):
+        cfg = Path(cfg_override) if (f.rule_id == "CS050" and cfg_override) else Path(f.file_path)
+        if not cfg.is_file(): return None
+        old_txt = cfg.read_text(encoding="utf-8-sig", errors="replace")
+        lines = old_txt.splitlines()
+        if f.rule_id == "CS060":
+            m = re.search(r"'([^']+)' requires master '([^']+)'", f.message)
+            if not m: return None
+            pi = next((i for i, l in enumerate(lines) if l.strip().lower() == f"content={m.group(1).lower()}"), -1)
+            mi = next((i for i, l in enumerate(lines) if l.strip().lower() == f"content={m.group(2).lower()}"), -1)
+            if pi == -1: return None
+            if mi > pi: lines.insert(pi, lines.pop(mi))
+            elif mi == -1: lines.insert(pi, f"content={m.group(2)}")
+            else: return None
+        elif f.rule_id == "CS050":
+            fn = Path(f.file_path).name
+            if fn.lower() == "builtin.omwscripts" or any(l.strip().lower() == f"content={fn.lower()}" for l in lines): return None
+            lines.append(f"content={fn}")
+        else:
+            li = f.line_num - 1
+            if not (0 <= li < len(lines)): return None
+            if f.rule_id == "CS020" and "&&" in lines[li] and Path(lines[li].replace("&&", "&").split("=", 1)[1].strip().strip('"').strip("'")).is_dir():
+                lines[li] = lines[li].replace("&&", "&")
+            else: lines.pop(li)
+        new_txt = "\n".join(lines) + "\n"
+        diff = "".join(difflib.unified_diff(old_txt.splitlines(True), new_txt.splitlines(True), fromfile=f"a/{cfg.name}", tofile=f"b/{cfg.name}", n=2))
+        return {"target": cfg, "mode": "text", "problem": prob, "why": why, "diff": diff, "new_text": new_txt}
+    return None
+
+def apply_previewed_fix(plan: dict) -> str:
+    target: Path = plan["target"]
+    bak = create_timestamped_backup(target)
+    if plan["mode"] == "bom": strip_bom(target)
+    else: target.write_text(plan["new_text"], encoding="utf-8", newline="\n")
+    return f"Applied fix to {target.name} (backup: {bak.name if bak else 'none'})"
+HEALTH_CATEGORIES = {
+    "Lua Scripts": {"CS001", "CS002", "CS003", "CS004", "CS005", "CS030", "CS040", "CS044", "CS045"},
+    "Load Order": {"CS021", "CS050", "CS060"},
+    "File Paths": {"CS012", "CS013", "CS020", "CS023", "CS051"},
+    "Dependencies": {"CS022", "CS060"},
+    "Encoding / NativeLoader": {"CS010", "CS011", "CS014", "CS070", "CS071", "CS072"},
+}
+
+def compute_health_score(items: List[Finding], profile: str = "default") -> dict:
+    weights = {"ERROR": 8, "WARN": 3, "INFO": 0}
+    cats = {c: max(0, 100 - sum(weights.get(f.severity, 0) for f in items if f.rule_id in rids)) for c, rids in HEALTH_CATEGORIES.items()}
+    overall = round(sum(cats.values()) / len(cats)) if cats else 100
+    counts = {s: sum(1 for f in items if f.severity == s) for s in ("ERROR", "WARN", "INFO")}
+    return {"timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "app_version": APP_VERSION, "profile": profile, "overall": overall, "categories": cats, "counts": counts, "total_findings": len(items)}
+
+def record_and_compare_history(score_data: dict) -> Optional[dict]:
+    hist = json.loads(HISTORY_FILE.read_text(encoding="utf-8")) if HISTORY_FILE.is_file() else []
+    prev = next((h for h in reversed(hist) if h.get("profile") == score_data.get("profile")), None)
+    hist.append(score_data)
+    HISTORY_FILE.write_text(json.dumps(hist[-50:], indent=2), encoding="utf-8")
+    if not prev: return None
+    cd = {k: score_data["categories"][k] - prev.get("categories", {}).get(k, 100) for k in score_data["categories"]}
+    return {"prev_timestamp": prev.get("timestamp", ""), "prev_overall": prev.get("overall", 100), "overall_delta": score_data["overall"] - prev.get("overall", 100), "category_deltas": cd}
+
+def format_health_report(score_data: dict, items: List[Finding], delta: Optional[dict] = None, fmt: str = "md") -> str:
+    if fmt == "json": return json.dumps({"health": score_data, "comparison": delta, "findings": [f.__dict__ for f in items]}, indent=2)
+    d_str = f" ({delta['overall_delta']:+d} vs {delta['prev_timestamp']})" if delta else " (first scan)"
+    lines = [f"# {APP_NAME} v{APP_VERSION} Modlist Health Report", f"- **Generated:** {score_data['timestamp']}", f"- **Profile:** `{score_data['profile']}`", f"- **Overall Health Score:** **{score_data['overall']}/100**{d_str}", f"- **Summary:** {score_data['counts']['ERROR']} Errors, {score_data['counts']['WARN']} Warnings, {score_data['counts']['INFO']} Info", "", "## Category Breakdown"]
+    for c, v in score_data["categories"].items():
+        cd = f" ({delta['category_deltas'][c]:+d})" if delta and c in delta["category_deltas"] else ""
+        lines.append(f"- **{c}:** {v}/100{cd}")
+    lines.extend(["", format_report(items, "md")])
+    return "\n".join(lines)

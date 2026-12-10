@@ -1,3 +1,8 @@
+﻿## v1.8.0
+- **Smart Diagnostics & Rule Explanations:** Added "Problem" and "Why OpenMW cares" explanations across all 26 audit rules (CS001–CS901).
+- **Before/After Diff Preview & Timestamped Backups:** Added color-coded unified diff modal (Preview & Fix...) with automatic <file>.YYYYMMDD_HHMMSS.bak backups before applying changes.
+- **Modlist Health Score & Scan History:** Added 0–100 overall + 5-category breakdown (Lua Scripts, Load Order, File Paths, Dependencies, Encoding / NativeLoader), persistent scan_history.json delta tracking, and .md/.json health report export.
+
 ## v1.7.0 - 2026-12-10
 - Added embedded Windows PE FileVersion/ProductVersion metadata (version_info.txt), automated build.ps1 pipeline (-BumpVersion, -Clean, -Package, -Deploy with rule/doc verification gates and SHA256SUMS.txt), and GitHub Actions Windows CI + release automation.
 

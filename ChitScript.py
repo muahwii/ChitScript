@@ -36,6 +36,27 @@ def _open_lo_dialog(parent, cfg_str, on_saved):
     ttk.Button(b, text="Toggle", command=tog).pack(side="left")
     ttk.Button(b, text="Save", command=sav).pack(side="right")
     ref(0)
+def _open_diff_modal(parent, f: Finding, cfg_str: str, on_applied):
+    plan = preview_finding_fix(f, cfg_str)
+    prob, why = get_rule_explanation(f.rule_id)
+    w = tk.Toplevel(parent); w.title(f"Smart Fix Preview - {f.rule_id}"); w.geometry("760x520"); w.transient(parent); w.grab_set()
+    info = ttk.Frame(w, padding=10); info.pack(fill="x")
+    ttk.Label(info, text=f"[{f.severity}] {f.rule_id}  ({Path(f.file_path).name}:{f.line_num})", font=("Consolas", 10, "bold")).pack(anchor="w")
+    ttk.Label(info, text=f"Problem: {prob}", wraplength=720).pack(anchor="w", pady=(4, 2))
+    ttk.Label(info, text=f"Why OpenMW cares: {why}", wraplength=720, foreground="#1d4ed8").pack(anchor="w")
+    box = tk.Text(w, bg="#1e1e1e", fg="#d4d4d4", font=("Consolas", 10), wrap="none", padx=8, pady=6); box.pack(fill="both", expand=True, padx=10, pady=4)
+    box.tag_configure("add", foreground="#4ade80"); box.tag_configure("del", foreground="#f87171"); box.tag_configure("hdr", foreground="#38bdf8")
+    diff_txt = plan["diff"] if plan else f"No automatic patch available for {f.rule_id}.\nManual fix: {f.hint}"
+    for ln in diff_txt.splitlines(True):
+        tag = "add" if ln.startswith("+") and not ln.startswith("+++") else ("del" if ln.startswith("-") and not ln.startswith("---") else ("hdr" if ln.startswith(("@@", "---", "+++")) else ""))
+        box.insert("end", ln, tag)
+    box.config(state="disabled")
+    bar = ttk.Frame(w, padding=10); bar.pack(fill="x")
+    if plan:
+        ttk.Label(bar, text=f"Backup: {plan['target'].name}.<timestamp>.bak", foreground="#6b7280").pack(side="left")
+        ttk.Button(bar, text="Create .bak & Apply Fix", command=lambda: (msg := apply_previewed_fix(plan), w.destroy(), on_applied(msg))).pack(side="right")
+    ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
+
 def launch_app(def_mods: str, def_cfg: str):
     try:
         import ctypes
@@ -105,7 +126,7 @@ def launch_app(def_mods: str, def_cfg: str):
         tree.heading(c, text=t); tree.column(c, width=w)
     for tag, col in (("ERROR", "#b91c1c"), ("WARN", "#b45309"), ("INFO", "#1d4ed8")): tree.tag_configure(tag, foreground=col)
     tree.pack(side="left", fill="both", expand=True)
-    detail = tk.Text(left, height=3, font=("Consolas", 9), wrap="word", padx=6, pady=4); detail.pack(fill="x", pady=(6, 0))
+    detail = tk.Text(left, height=5, font=("Consolas", 9), wrap="word", padx=6, pady=4); detail.pack(fill="x", pady=(6, 0))
 
     ed_top = ttk.Frame(right); ed_top.pack(fill="x", pady=(0, 4))
     ttk.Label(ed_top, textvariable=ed_label, font=("Consolas", 9, "bold")).pack(side="left")
@@ -148,7 +169,8 @@ def launch_app(def_mods: str, def_cfg: str):
         pad.delete(f"{f.line_num}.0", f"{f.line_num}.end"); pad.insert(f"{f.line_num}.0", fixed); save_pad(); run_scan(); status.set(f"Fixed & saved line {f.line_num}")
 
     ed_bar = ttk.Frame(right); ed_bar.pack(fill="x", pady=(6, 0))
-    ttk.Button(ed_bar, text="Auto-Fix Selected", command=auto_fix_sel).pack(side="left")
+    ttk.Button(ed_bar, text="Preview & Fix...", command=lambda: _open_diff_modal(root, findings[int(tree.selection()[0])], cfg_var.get(), lambda m: (run_scan(), status.set(m))) if tree.selection() else status.set("Select a finding first")).pack(side="left")
+    ttk.Button(ed_bar, text="Auto-Fix Selected", command=auto_fix_sel).pack(side="left", padx=(4, 0))
     ttk.Button(ed_bar, text="Auto-Fix All", command=auto_fix_all).pack(side="left", padx=4)
     ttk.Button(ed_bar, text="Strip BOM", command=lambda: (cur_file[0] and strip_bom(cur_file[0]) and open_in_pad(str(cur_file[0]), 1))).pack(side="left", padx=4)
     ttk.Button(ed_bar, text="Save (Ctrl+S)", command=save_pad).pack(side="right")
@@ -156,7 +178,7 @@ def launch_app(def_mods: str, def_cfg: str):
     def on_sel(_e):
         if not tree.selection(): return
         f = findings[int(tree.selection()[0])]
-        detail.delete("1.0", "end"); detail.insert("1.0", f"[{f.severity}] {f.rule_id}  {Path(f.file_path).name}:{f.line_num}\n{f.message}  |  Fix: {f.hint}")
+        prob, why = get_rule_explanation(f.rule_id); detail.delete("1.0", "end"); detail.insert("1.0", f"[{f.severity}] {f.rule_id}  {Path(f.file_path).name}:{f.line_num} | {f.message}\nProblem: {prob}\nWhy OpenMW cares: {why} | Fix: {f.hint}")
         open_in_pad(f.file_path, f.line_num)
     tree.bind("<<TreeviewSelect>>", on_sel); root.bind("<Control-s>", lambda _e: save_pad())
 
@@ -178,7 +200,7 @@ def launch_app(def_mods: str, def_cfg: str):
     def run_scan():
         if scanning[0]: return
         _persist_cfg(); scanning[0] = True; tree.delete(*tree.get_children()); status.set("Scanning...")
-        threading.Thread(target=lambda: (res := scan_all(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None, active_only_var.get(), lambda m: root.after(0, status.set, m)), root.after(0, lambda: (findings.__setitem__(slice(None), res), refresh_tree(), scanning.__setitem__(0, False)))), daemon=True).start()
+        threading.Thread(target=lambda: (res := scan_all(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None, active_only_var.get(), lambda m: root.after(0, status.set, m)), root.after(0, lambda: (findings.__setitem__(slice(None), res), _update_health(res), refresh_tree(), scanning.__setitem__(0, False)))), daemon=True).start()
     scan_btn.config(command=run_scan); root.bind("<F5>", lambda _e: run_scan())
 
     def _run_tool(mode):
@@ -195,6 +217,21 @@ def launch_app(def_mods: str, def_cfg: str):
     ttk.Button(lo_grp, text="Mod Folder Size & File Stats", command=lambda: _run_tool("stats")).pack(side="left", padx=6)
     ttk.Button(lo_grp, text="Open Mods Folder", command=lambda: os.startfile(mods_var.get()) if os.path.isdir(mods_var.get()) else None).pack(side="left")
     ttk.Button(lo_grp, text="Reset Ignored Mods", command=lambda: (clear_ignored_mods(), refresh_tree(), status.set("Ignored list cleared"))).pack(side="left", padx=6)
+    health_state = [compute_health_score([], "default"), None]
+    h_grp = ttk.LabelFrame(tab_diag, text="Modlist Health Score & History", padding=10); h_grp.pack(fill="x", pady=(0, 10))
+    h_lbl = ttk.Label(h_grp, text="Overall Health: --/100 (Run Scan F5 to compute)", font=("Consolas", 10, "bold")); h_lbl.pack(anchor="w")
+    h_cats = ttk.Label(h_grp, text="Lua Scripts: -- | Load Order: -- | File Paths: -- | Dependencies: -- | Encoding/NativeLoader: --", font=("Consolas", 9)); h_cats.pack(anchor="w", pady=(2, 6))
+    def _update_health(items):
+        prof = Path(cfg_var.get()).parent.name if cfg_var.get().strip() else Path(mods_var.get()).name
+        sc = compute_health_score(items, prof); dl = record_and_compare_history(sc); health_state[:] = [sc, dl]
+        d_txt = f" ({dl['overall_delta']:+d} vs prev)" if dl else " (first scan)"
+        h_lbl.config(text=f"Overall Health: {sc['overall']}/100{d_txt}  |  {sc['counts']['ERROR']} Errors, {sc['counts']['WARN']} Warnings, {sc['counts']['INFO']} Info")
+        h_cats.config(text=" | ".join(f"{k}: {v}/100" for k, v in sc["categories"].items()))
+    def _export_health():
+        sp = filedialog.asksaveasfilename(defaultextension=".md", initialfile="ChitScript_Health_Report.md", filetypes=[("Markdown", "*.md"), ("JSON", "*.json")])
+        if sp: Path(sp).write_text(format_health_report(health_state[0], findings, health_state[1], "json" if sp.endswith(".json") else "md"), encoding="utf-8"); status.set(f"Exported {Path(sp).name}")
+    ttk.Button(h_grp, text="Export Health Report (.md / .json)...", command=_export_health).pack(side="left")
+
     p_grp = ttk.LabelFrame(tab_diag, text="Paths & Configuration", padding=10); p_grp.pack(fill="x", pady=(0, 10))
     for lbl, var, is_dir in [("Mods Folder:", mods_var, True), ("openmw.cfg:", cfg_var, False)]:
         row = ttk.Frame(p_grp); row.pack(fill="x", pady=3); ttk.Label(row, text=lbl, width=12).pack(side="left")
