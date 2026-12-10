@@ -31,7 +31,6 @@ bash
 git clone https://github.com/muahwii/ChitScript.git
 cd ChitScript
 python ChitScript.py
-Use code with caution.
 
 License
 
