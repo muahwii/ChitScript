@@ -133,9 +133,23 @@ def _open_overlay_customizer(parent, status_var):
         win.destroy()
     ttk.Button(frm, text="Save & Hot-Reload Overlay", command=_save_ov).grid(row=len(fields), column=0, columnspan=2, pady=(10, 0))
 def _open_live_openmw(parent, editor_widget=None):
-    w = tk.Toplevel(parent); w.title("Live OpenMW Shared-Memory Link & Lua REPL (Zero-Copy)"); w.geometry("740x500"); w.transient(parent)
+    import math
+    w = tk.Toplevel(parent); w.title("Live OpenMW Engine Link: 120Hz Physics Radar, x64 PE/RVA Memory Lab & Lua REPL"); w.geometry("960x560"); w.transient(parent)
     hdr = ttk.Label(w, text="Connecting to Local\\OpenMW_PluginState...", font=("Segoe UI", 10, "bold"), padding=10); hdr.pack(anchor="w")
-    txt = tk.Text(w, font=("Consolas", 10), state="disabled", padx=10, pady=8); txt.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+    mid = ttk.Frame(w); mid.pack(fill="both", expand=True, padx=10, pady=(0, 6))
+    txt = tk.Text(mid, font=("Consolas", 9), state="disabled", padx=8, pady=6); txt.pack(side="left", fill="both", expand=True)
+    rbox = ttk.LabelFrame(mid, text="120Hz C++ Physics & Spatial Radar", padding=6); rbox.pack(side="right", fill="y", padx=(8, 0))
+    cvs = tk.Canvas(rbox, width=220, height=220, bg="#0d131a", highlightthickness=1, highlightbackground="#2b4257"); cvs.pack()
+    rlbl = ttk.Label(rbox, text="Bodies: 0 | Step: 0 us", font=("Consolas", 9)); rlbl.pack(pady=(6, 0))
+    mbar = ttk.Frame(w, padding=(10, 2)); mbar.pack(fill="x")
+    ttk.Label(mbar, text="x64 RVA Hex Peek (0x):").pack(side="left")
+    rva_var = tk.StringVar(value="1000")
+    ttk.Entry(mbar, textvariable=rva_var, width=12, font=("Consolas", 9)).pack(side="left", padx=6)
+    def _peek_rva():
+        rv = rva_var.get().strip().lstrip("0xX") or "1000"
+        send_live_plugin_command("MEM_PEEK", f"{rv}|16")
+    ttk.Button(mbar, text="Peek 16B", command=_peek_rva).pack(side="left")
+    pe_lbl = ttk.Label(mbar, text="PE Entry: -- | Code: --", font=("Consolas", 9)); pe_lbl.pack(side="left", padx=12)
     rbar = ttk.Frame(w, padding=(10, 2)); rbar.pack(fill="x")
     ttk.Label(rbar, text="Live Lua REPL:").pack(side="left")
     repl_var = tk.StringVar(value='return api.getCareerStats().kills .. " kills | Best: " .. api.getCareerStats().bestHit .. " DMG"')
@@ -147,34 +161,62 @@ def _open_live_openmw(parent, editor_widget=None):
         if editor_widget is not None:
             buf = editor_widget.get("1.0", "end-1c").strip()
             if buf: send_live_plugin_command("LUA_EXEC", buf[:3800])
+    proj_seq = [0]
+    def _spawn_proj():
+        proj_seq[0] += 1
+        send_live_plugin_command("LUA_EXEC", f'local p=self.position; local y=self.rotation:getYaw(); api.spawnPhysicsBody("orb_{proj_seq[0]}", p.x, p.y, p.z+110, math.sin(y)*650, math.cos(y)*650, 260, -680, p.z)')
     ent.bind("<Return>", _run_repl)
     ttk.Button(rbar, text="Run Lua", command=_run_repl).pack(side="left")
     ttk.Button(rbar, text="Inject Editor Buffer", command=_inject_buf).pack(side="left", padx=(6, 0))
     bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
-    ttk.Button(bar, text="Ping C++ Plugin", command=lambda: send_live_plugin_command("custom_ping", "chitscript_live")).pack(side="left")
-    ttk.Button(bar, text="Hot-Reload DLLs", command=lambda: send_live_plugin_command("RELOAD_DLLS", "")).pack(side="left", padx=6)
+    ttk.Button(bar, text="Spawn 120Hz Projectile", command=_spawn_proj).pack(side="left")
+    ttk.Button(bar, text="Ping C++ Plugin", command=lambda: send_live_plugin_command("custom_ping", "chitscript_live")).pack(side="left", padx=6)
+    ttk.Button(bar, text="Hot-Reload DLLs", command=lambda: send_live_plugin_command("RELOAD_DLLS", "")).pack(side="left")
     ttk.Button(bar, text="Close", command=w.destroy).pack(side="right")
     alive = [True]
     w.protocol("WM_DELETE_WINDOW", lambda: (alive.__setitem__(0, False), w.destroy()))
+    def _draw_radar(st):
+        cvs.delete("all")
+        cx, cy = 110, 110
+        for r in (35, 70, 102): cvs.create_oval(cx-r, cy-r, cx+r, cy+r, outline="#1e3142")
+        cvs.create_line(cx, 6, cx, 214, fill="#192836"); cvs.create_line(6, cy, 214, cy, fill="#192836")
+        p_parts = st.get("physPlayer", "0,0,0,0").split(",")
+        yaw = float(p_parts[3]) if len(p_parts) >= 4 else 0.0
+        cvs.create_line(cx, cy, cx + math.sin(yaw)*26, cy - math.cos(yaw)*26, fill="#40b4ff", width=2, arrow="last")
+        cvs.create_oval(cx-4, cy-4, cx+4, cy+4, fill="#40b4ff", outline="")
+        raw_r = st.get("physRadar", "")
+        if raw_r:
+            for item in raw_r.split(","):
+                pts = item.split(":")
+                if len(pts) >= 6:
+                    bid, dx, dy, dz, vx, vy = pts[0], float(pts[1]), float(pts[2]), float(pts[3]), float(pts[4]), float(pts[5])
+                    sx = max(10, min(210, cx + dx * 0.08))
+                    sy = max(10, min(210, cy - dy * 0.08))
+                    cvs.create_line(sx, sy, sx + vx*0.025, sy - vy*0.025, fill="#ffaa40", width=1)
+                    cvs.create_oval(sx-4, sy-4, sx+4, sy+4, fill="#50f08c", outline="")
+                    cvs.create_text(sx+6, sy-6, text=f"{bid} ({dz:+.0f})", fill="#cde6fa", anchor="w", font=("Consolas", 7))
+        rlbl.config(text=f"Bodies: {st.get('physBodies','0')} | Step: {st.get('physStepUs','0')} us")
     def _tick():
         if not alive[0]: return
         st = read_live_openmw_state()
+        _draw_radar(st)
         if st.get("_connected"):
-            hdr.config(text=f"CONNECTED to openmw.exe | FPS: {st.get('fps', '?')} ({st.get('frameMs', '?')} ms) | RAM: {st.get('ramMB', '?')} MB")
+            hdr.config(text=f"CONNECTED to openmw.exe | FPS: {st.get('fps', '?')} ({st.get('frameMs', '?')} ms) | RAM: {st.get('ramMB', '?')} MB | Physics: {st.get('physEngineHz', '0')} Hz")
+            pe_lbl.config(text=f"PE Entry: {st.get('peEntryRva','--')} | .text: {st.get('peCodeBytes','--')} B | VEH Fault: {st.get('lastFaultMod','none')}")
             lines = [
                 f"Loaded C++ Plugins : {st.get('loadedPlugins', '(none)')}",
                 f"Top Lua Hotspot    : {st.get('hotspotTop', '(none)')} ({st.get('hotspotUs', '0')} us)",
+                f"x64 RVA Hex Probe  : {st.get('probeHex', '(none)')}",
+                f"PE Sections        : {st.get('peSections', '(none)')}",
                 f"Career Stats       : Sessions={st.get('customPluginSessions','0')} | Hits={st.get('customPluginHits','0')} | Kills={st.get('customPluginKills','0')} | BestHit={st.get('customPluginBestHit','0')} DMG | Cells={st.get('customPluginCells','0')}",
-                f"Last Cell          : {st.get('customPluginLastCell', '(none)')}",
-                f"Last Plugin Reply  : {st.get('customPluginLastReply', '(none)')}",
                 f"Last Lua REPL Eval : {st.get('lastLuaEval', '(none)')}",
                 "",
                 "--- Raw Shared-Memory Keys ---",
                 *(f"{k} = {v}" for k, v in sorted(st.items()) if not k.startswith("_"))
             ]
         else:
-            hdr.config(text="WAITING for openmw.exe (launch OpenMW with OpenMW_NativeLoader v2.2.0+)")
-            lines = ["Shared memory section Local\\OpenMW_PluginState is not active yet.", "Start OpenMW to stream live FPS, Lua hotspots, C++ plugins, and RPG stats here at 4 Hz."]
+            hdr.config(text="WAITING for openmw.exe (launch OpenMW with OpenMW_NativeLoader v2.5.0+)")
+            lines = ["Shared memory section Local\\OpenMW_PluginState is not active yet.", "Start OpenMW to stream live FPS, 120Hz physics radar, PE/RVA hex bytes, Lua hotspots, and RPG stats at 4 Hz."]
         txt.config(state="normal"); txt.delete("1.0", "end"); txt.insert("1.0", "\n".join(lines)); txt.config(state="disabled")
         w.after(250, _tick)
     _tick()
