@@ -270,6 +270,10 @@ def launch_app(def_mods: str, def_cfg: str):
     lo_grp = ttk.LabelFrame(tab_mods, text="Plugins & Folder Tools", padding=10); lo_grp.pack(fill="x")
     ttk.Button(lo_grp, text="Manage Plugin Load Order...", command=lambda: _open_lo_dialog(root, cfg_var.get(), run_scan)).pack(side="left")
     ttk.Button(lo_grp, text="Compare Profiles...", command=lambda: _open_profile_diff(root, cfg_var.get())).pack(side="left", padx=(6, 0))
+    def _scaffold_nat():
+        nm = simpledialog.askstring("Scaffold OpenMW_NativeBridge Mod", "Mod folder & script name (e.g. CombatBridge):", parent=root)
+        if nm and nm.strip(): md = scaffold_native_bridge_mod(Path(mods_var.get()), nm.strip()); run_scan(); status.set(f"Scaffolded SDK v5+ mod -> {md.name}")
+    ttk.Button(lo_grp, text="Scaffold NativeBridge Mod...", command=_scaffold_nat).pack(side="left", padx=(6, 0))
     ttk.Button(lo_grp, text="Mod Folder Size & File Stats", command=lambda: _run_tool("stats")).pack(side="left", padx=6)
     ttk.Button(lo_grp, text="Open Mods Folder", command=lambda: os.startfile(mods_var.get()) if os.path.isdir(mods_var.get()) else None).pack(side="left")
     ttk.Button(lo_grp, text="Reset Ignored Mods", command=lambda: (clear_ignored_mods(), refresh_tree(), status.set("Ignored list cleared"))).pack(side="left", padx=6)

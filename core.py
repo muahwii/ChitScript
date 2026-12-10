@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.17.2"
+APP_NAME, APP_VERSION = "ChitScript", "1.18.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -165,6 +165,9 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
         if active_only and active_names and mod.lower() not in active_names: continue
         for fn in files:
             low = fn.lower()
+            if low == "overlay_config.ini":
+                out.extend(audit_overlay_ini(rp / fn, mod))
+                continue
             if not low.endswith((".lua", ".omwscripts", ".yaml")): continue
             fp = rp / fn; scanned += 1
             if progress_cb and scanned % 30 == 0: progress_cb(f"Scanning... ({scanned} files)")
@@ -432,6 +435,8 @@ RULE_DOCS = {
     "CS070": ("Unguarded I.OpenMWNative access without presence check.", "Mods crash on vanilla OpenMW unless guarded with 'if I.OpenMWNative then'."),
     "CS071": ("Unknown I.OpenMWNative method name.", "Calling an undefined bridge symbol raises an attempt-to-call-nil error."),
     "CS072": ("Deprecated or mismatched OpenMW_NativeLoader SDK pattern.", "Keeps Lua scripts aligned with OpenMW_NativeLoader v1.25.0+ contracts."),
+    "CS073": ("Unversioned OpenMWNative_PluginEvent or SendCommand bus usage.", "SDK v5+ event bus requires OpenMW_NativeLoader v1.27.0+."),
+    "CS074": ("Invalid key, hotkey, or range in OpenMW_Plugins/overlay_config.ini.", "Out-of-range values or malformed hex virtual keys break OpenMW_Overlay.dll HUD settings."),
     "CS900": ("Custom project rule match from custom_rules.json.", "User-defined audit rule triggered for modlist-specific standards."),
     "CS901": ("Custom regex rule warning from custom_rules.json.", "User-defined pattern rule flagged a potential compatibility issue."),
 }
@@ -503,7 +508,7 @@ HEALTH_CATEGORIES = {
     "Load Order": {"CS021", "CS050", "CS060"},
     "File Paths": {"CS012", "CS013", "CS020", "CS023", "CS051"},
     "Dependencies": {"CS022", "CS060"},
-    "Encoding / NativeLoader": {"CS010", "CS011", "CS014", "CS070", "CS071", "CS072"},
+    "Encoding / NativeLoader": {"CS010", "CS011", "CS014", "CS070", "CS071", "CS072", "CS073", "CS074"},
 }
 
 def compute_health_score(items: List[Finding], profile: str = "default") -> dict:
@@ -720,5 +725,71 @@ def analyze_native_snapshot(snap_path: Path, mods_dir: Path) -> List[Finding]:
     if "[Loaded Plugins]" in txt and ".dll" not in txt.split("[Loaded Plugins]", 1)[1].split("[Loader Log Tail]", 1)[0]:
         out.append(Finding("INFO", "NAT04", "NativeLoader", sp, 1, "No native .dll plugins found in OpenMW_Plugins\\.", "Place native plugins in OpenMW_Plugins\\ next to openmw.exe."))
     if not out:
-        out.append(Finding("INFO", "NAT00", "NativeLoader", sp, 1, "NativeLoader snapshot healthy (SDK v5 active, zero bridge/loader errors).", "No action needed."))
+        out.append(Finding("INFO", "NAT00", "NativeLoader", sp, 1, "NativeLoader snapshot healthy (SDK v5+ active, zero bridge/loader errors).", "No action needed."))
     return out
+
+def audit_overlay_ini(ini_path: Path, mod_name: str = "OpenMW_NativeLoader") -> List[Finding]:
+    out = []
+    if not ini_path.is_file(): return out
+    sp = str(ini_path)
+    ranges = {"visible": (0, 1), "mini": (0, 1), "showeventtoast": (0, 1), "theme": (0, 4), "corner": (0, 3)}
+    hex_keys = {"keytoggle", "keytheme", "keycorner", "keymini"}
+    for idx, raw in enumerate(ini_path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), 1):
+        ln = raw.strip()
+        if not ln or ln.startswith((";", "#")): continue
+        if "=" not in ln:
+            out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"Malformed overlay_config.ini line: {ln}", "Use key=value syntax."))
+            continue
+        k, v = [p.strip() for p in ln.split("=", 1)]
+        kl = k.lower()
+        if kl in ranges:
+            lo, hi = ranges[kl]
+            if not re.fullmatch(r"-?\d+", v) or not (lo <= int(v) <= hi):
+                out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' outside valid range {lo}..{hi}.", f"Set {k} to an integer between {lo} and {hi}."))
+        elif kl in hex_keys:
+            if not re.fullmatch(r"0x[0-9A-Fa-f]{2}", v):
+                out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be a hex virtual-key code (e.g. 0x76).", "Use 0xXX hex format (F7=0x76 .. F10=0x79)."))
+        elif kl in ("widgetmax", "widgetmax2"):
+            try: float(v)
+            except ValueError: out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be numeric.", "Use a number such as 0 or 100."))
+    return out
+
+def scaffold_native_bridge_mod(parent_dir: Path, mod_name: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_-]", "", mod_name.strip()) or "MyNativeMod"
+    mod_dir = parent_dir / safe
+    scr_dir = mod_dir / "scripts" / safe
+    scr_dir.mkdir(parents=True, exist_ok=True)
+    omw = f"PLAYER: scripts/{safe}/player.lua\nGLOBAL: scripts/{safe}/global.lua\n"
+    plua = (
+        "local core = require('openmw.core')\n"
+        "local I = require('openmw.interfaces')\n\n"
+        "local function onNativeEvent(data)\n"
+        "    if not data or not data.channel then return end\n"
+        "end\n\n"
+        "local function onUpdate(dt)\n"
+        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 5 then\n"
+        "        local val = I.OpenMWNative.getPluginValue('customPluginReady')\n"
+        "    end\n"
+        "end\n\n"
+        "return {\n"
+        "    engineHandlers = { onUpdate = onUpdate },\n"
+        "    eventHandlers = { OpenMWNative_PluginEvent = onNativeEvent }\n"
+        "}\n"
+    )
+    glua = (
+        "local core = require('openmw.core')\n"
+        "local I = require('openmw.interfaces')\n\n"
+        "local function pingPlugin(payload)\n"
+        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 5 then\n"
+        "        I.OpenMWNative.sendPluginCommand('demo', payload or 'ping')\n"
+        "    end\n"
+        "end\n\n"
+        "return {\n"
+        "    interfaceName = '" + safe + "',\n"
+        "    interface = { pingPlugin = pingPlugin }\n"
+        "}\n"
+    )
+    (mod_dir / f"{safe}.omwscripts").write_text(omw, encoding="utf-8", newline="\n")
+    (scr_dir / "player.lua").write_text(plua, encoding="utf-8", newline="\n")
+    (scr_dir / "global.lua").write_text(glua, encoding="utf-8", newline="\n")
+    return mod_dir
