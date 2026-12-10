@@ -16,7 +16,7 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 
 ---
 
-## Audit Rule Reference (v1.19.0)
+## Audit Rule Reference (v1.20.0)
 
 | Rule | Severity | Description | Auto-Fix |
 | :--- | :--- | :--- | :--- |
@@ -54,7 +54,7 @@ Whether you are a **mod author** verifying a release before uploading or a **pla
 ## Quick Start
 
 ### Option A: Windows Standalone Executable (No Python Required)
-1. Download `ChitScript-v1.19.0-Win64.zip` from [Releases](https://github.com).
+1. Download `ChitScript-v1.20.0-Win64.zip` from [Releases](https://github.com).
 2. Extract anywhere and run **`ChitScript.exe`**.
 3. Select your **Mods Folder** (and optionally your **`openmw.cfg`**) and click **Scan**.
 
@@ -73,6 +73,7 @@ python ChitScript.py
 ```powershell
 .\ChitScript.exe --cli "C:\Morrowind Remastered\mods" --cfg "C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg" --active-only
 .\ChitScript.exe --cli .\MyMod --json --out report.json
+.\ChitScript.exe --cli --self-check
 ```
 
 ## License

@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.19.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.20.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -553,6 +553,28 @@ def format_health_report(score_data: dict, items: List[Finding], delta: Optional
     lines.extend(["", format_report(items, "md")])
     return "\n".join(lines)
 
+
+def verify_native_deployment(roots: Optional[List[Path]] = None) -> List[Finding]:
+    out = []
+    cand = roots or [Path(r"C:\OpenMW 0.51.0"), Path(r"C:\Morrowind Remastered\mods\OpenMW\OpenMW")]
+    checked = 0
+    for r in cand:
+        if not r.is_dir(): continue
+        checked += 1
+        req = [r / "version.dll", r / "OpenMW_NativeMonitor.exe", r / "OpenMW_Plugins" / "OpenMW_LuaBridge.dll", r / "OpenMW_Plugins" / "OpenMW_Overlay.dll"]
+        for f in req:
+            if not f.is_file():
+                out.append(Finding("ERROR", "NAT05", "NativeLoader", str(f), 1, f"Missing deployed NativeLoader binary: {f.name}", "Run .\\build.ps1 -Deploy in OpenMW_NativeLoader."))
+        ini = r / "OpenMW_Plugins" / "overlay_config.ini"
+        if ini.is_file(): out.extend(audit_overlay_ini(ini, "NativeLoader"))
+    repo_bridge = Path(__file__).resolve().parent.parent / "OpenMW_NativeLoader" / "lua_mod" / "OpenMW_NativeBridge"
+    if repo_bridge.is_dir():
+        checked += 1
+        out.extend(scan_all(repo_bridge, None, False))
+    if checked == 0:
+        out.append(Finding("INFO", "NAT00", "NativeLoader", ".", 1, "No local OpenMW_NativeLoader deployment roots found to self-check.", "Pass --root <OpenMW_Dir> to verify a custom install path."))
+    return out
+
 def run_cli_audit(argv: List[str]) -> int:
     import argparse
     ap = argparse.ArgumentParser(prog="ChitScript --cli", description="Headless OpenMW static auditor & health scorer")
@@ -564,9 +586,15 @@ def run_cli_audit(argv: List[str]) -> int:
     ap.add_argument("--md", action="store_true", help="Output Markdown health & findings report")
     ap.add_argument("--out", default="", help="Write report to file path")
     ap.add_argument("--auto-fix", action="store_true", help="Apply safe auto-fixes with timestamped .bak backups before scoring")
-    ap.add_argument("--fail-on-warn", action="store_true", help="Exit with code 1 if any WARN findings remain")
+    ap.add_argument("--fail-on-warn", action="store_true", help="Exit with code 1 if any WARN findings remain")`n    ap.add_argument("--self-check", action="store_true", help="Audit local OpenMW_NativeLoader deployments and lua_mod/OpenMW_NativeBridge")`n    ap.add_argument("--root", action="append", default=[], help="OpenMW install root for --self-check")
     args = ap.parse_args(argv)
 
+    if args.self_check:
+        items = verify_native_deployment([Path(r) for r in args.root] if args.root else None)
+        sc = compute_health_score(items, "self-check")
+        print(f"{APP_NAME} v{APP_VERSION} Self-Check | Health: {sc['overall']}/100 | Errors: {sc['counts']['ERROR']} | Warns: {sc['counts']['WARN']} | Info: {sc['counts']['INFO']}")
+        for f in items: print(f"  [{f.severity}] {f.rule_id} {Path(f.file_path).name}: {f.message}")
+        return 1 if any(f.severity in ("ERROR", "WARN") for f in items) else 0
     tdir = Path(args.target).resolve()
     if not tdir.is_dir():
         print(f"[ChitScript] Error: target directory not found: {tdir}", file=sys.stderr)

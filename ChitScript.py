@@ -304,6 +304,11 @@ def launch_app(def_mods: str, def_cfg: str):
         if sp := filedialog.askopenfilename(title="Select OpenMW_Monitor_Snapshot.txt", filetypes=[("Monitor Snapshot", "*.txt")]):
             res = analyze_native_snapshot(Path(sp), Path(mods_var.get())); findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree(); status.set(f"Analyzed snapshot: {Path(sp).name}")
     ttk.Button(d_grp, text="Analyze Native Snapshot...", command=_scan_nat_snap).pack(side="left", padx=(6, 0))
+    def _verify_nat():
+        res = verify_native_deployment()
+        if not res: res = [Finding("INFO", "NAT00", "NativeLoader", ".", 1, "All deployed OpenMW_NativeLoader binaries, Lua bridge scripts, and overlay_config.ini passed 100/100.", "No action needed.")]
+        findings.__setitem__(slice(None), res); nb.select(tab_audit); refresh_tree(); status.set(f"Self-check complete ({len(res)} result(s))")
+    ttk.Button(d_grp, text="Verify NativeLoader Install", command=_verify_nat).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Check VFS File Overrides", command=lambda: _run_tool("vfs")).pack(side="left", padx=6)
     def _export_vfs():
         sm = summarize_vfs_conflicts(Path(mods_var.get()), Path(cfg_var.get()) if cfg_var.get().strip() else None)
