@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.24.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.25.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -204,10 +204,10 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
                             out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
                         for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
-                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
-                                out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v1.44.0 API docs."))
-                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
-                                req_v = 7 if nm in ("getPluginConfigInt", "setPluginConfigInt") else (6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3)))
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
+                                out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v1.48.0 API docs."))
+                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
+                                req_v = 8 if nm in ("incrementPluginConfigInt", "onEvent", "offEvent") else (7 if nm in ("getPluginConfigInt", "setPluginConfigInt") else (6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3))))
                                 out.append(Finding("WARN", "CS072", mod, str(fp), idx+1, f"I.OpenMWNative.{nm} requires SDK v{req_v}+ without version check.", f"Check '(I.OpenMWNative.version or 0) >= {req_v}' first."))
                     m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', code)
                     if m_req and "pcall" not in code:
@@ -823,19 +823,18 @@ def scaffold_native_bridge_mod(parent_dir: Path, mod_name: str) -> Path:
     scr_dir.mkdir(parents=True, exist_ok=True)
     omw = f"PLAYER: scripts/{safe}/player.lua\nGLOBAL: scripts/{safe}/global.lua\n"
     plua = (
-        "local core = require('openmw.core')\n"
         "local I = require('openmw.interfaces')\n\n"
-        "local function onNativeEvent(data)\n"
-        "    if not data or not data.channel then return end\n"
-        "end\n\n"
-        "local function onUpdate(dt)\n"
-        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 7 then\n"
-        "        local val = I.OpenMWNative.getPluginValue('customPluginReady')\n"
+        "local function onInit()\n"
+        "    if I.OpenMWNative and (I.OpenMWNative.version or 0) >= 8 then\n"
+        "        I.OpenMWNative.onEvent('custom_pong', function(payload)\n"
+        "            local n = I.OpenMWNative.incrementPluginConfigInt('" + safe + "', 'handshakes', 1, 0)\n"
+        "            I.OpenMWNative.setOverlayBanner('" + safe + " #' .. tostring(n) .. ': ' .. tostring(payload), 2500)\n"
+        "        end)\n"
+        "        I.OpenMWNative.sendPluginCommand('custom_ping', '" + safe + "_ready')\n"
         "    end\n"
         "end\n\n"
         "return {\n"
-        "    engineHandlers = { onUpdate = onUpdate },\n"
-        "    eventHandlers = { OpenMWNative_PluginEvent = onNativeEvent }\n"
+        "    engineHandlers = { onInit = onInit }\n"
         "}\n"
     )
     glua = (
