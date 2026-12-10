@@ -40,6 +40,8 @@ python ChitScript.py
 ## License
 MIT License — free to use, modify, and share.
 
-## OpenMW_NativeLoader Support (v1.5.0)
+## OpenMW_NativeLoader Support (v1.6.0)
 - **CS070 (WARN):** Flags unguarded I.OpenMWNative calls missing an if I.OpenMWNative fallback check.
-- **CS071 (ERROR):** Validates I.OpenMWNative method names against the OpenMW_NativeLoader API.
+- **CS071 (ERROR):** Validates all 32 I.OpenMWNative method names against the OpenMW_NativeLoader v1.25.0 API.
+- **CS072 (WARN):** Flags SDK v3/v4 calls (getPluginValue, sendPluginCommand) missing an I.OpenMWNative.version guard.
+- **CS045 (ERROR):** Catches OpenMW Lua script context mismatches (e.g., requiring openmw.ui in GLOBAL or openmw.world in PLAYER/LOCAL).

@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.5.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.6.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -201,8 +201,16 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
                             out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
                         for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
-                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText"}:
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps"}:
                                 out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v0.5 API docs."))
+                    m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', raw)
+                    if m_req:
+                        mod_req = m_req.group(1)
+                        is_glob = _is_global_or_pcall(fp, mod_root, lines, idx)
+                        if is_glob and mod_req in ("openmw.ui", "openmw.input", "openmw.camera"):
+                            out.append(Finding("ERROR", "CS045", mod, str(fp), idx+1, f"'{mod_req}' cannot be required in a GLOBAL script.", "Move client API calls to a PLAYER or LOCAL script."))
+                        elif not is_glob and mod_req == "openmw.world":
+                            out.append(Finding("ERROR", "CS045", mod, str(fp), idx+1, "'openmw.world' cannot be required in a PLAYER/LOCAL script.", "Move world mutations to a GLOBAL script via core.sendGlobalEvent."))
                     if re.search(r'\b(?:os\.execute|io\.popen)\s*\(', code):
                         out.append(Finding("ERROR", "CS044", mod, str(fp), idx+1, "Unsafe shell call in OpenMW Lua.", "Remove os.execute/io.popen."))
                     for rid, sev, rx, msg, hint in custom:
