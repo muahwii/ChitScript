@@ -480,6 +480,16 @@ def launch_app(def_mods: str, def_cfg: str):
         row = ttk.Frame(p_grp); row.pack(fill="x", pady=3); ttk.Label(row, text=lbl, width=12).pack(side="left")
         ttk.Entry(row, textvariable=var).pack(side="left", fill="x", expand=True, padx=4)
         ttk.Button(row, text="Browse...", command=(lambda v=var: v.set(filedialog.askdirectory() or v.get())) if is_dir else (lambda v=var: v.set(filedialog.askopenfilename() or v.get()))).pack(side="left")
+    def _auto_detect():
+        dm, dc = auto_detect_openmw_paths()
+        if dm: mods_var.set(dm)
+        if dc: cfg_var.set(dc)
+        b = find_binaries(mods_var.get(), cfg_var.get())
+        omw_exe[0], omw_lnch[0] = b["openmw"], b["launcher"]
+        run_scan()
+        status.set(f"Auto-detected: {Path(dc).name if dc else 'no cfg'} | Mods: {Path(dm).name if dm else 'none'}")
+    p_bar = ttk.Frame(p_grp); p_bar.pack(fill="x", pady=(4, 0))
+    ttk.Button(p_bar, text="Auto-Detect Paths", command=_auto_detect).pack(side="right")
 
     d_grp = ttk.LabelFrame(tab_diag, text="Deep Diagnostics & Batch Repairs", padding=10); d_grp.pack(fill="x", pady=(0, 10))
     ttk.Button(d_grp, text="Analyze openmw.log Crashes", command=lambda: _run_tool("log")).pack(side="left")
@@ -541,6 +551,7 @@ if __name__ == "__main__":
     if any(a in ("--cli", "-h", "--help") for a in sys.argv[1:]):
         _attach_parent_console()
         sys.exit(run_cli_audit(sys.argv[1:]))
-    dm = r"C:\Morrowind Remastered\mods" if os.path.isdir(r"C:\Morrowind Remastered\mods") else os.getcwd()
-    dc = r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg" if os.path.isfile(r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg") else ""
+    det_m, det_c = auto_detect_openmw_paths()
+    dm = det_m or (r"C:\Morrowind Remastered\mods" if os.path.isdir(r"C:\Morrowind Remastered\mods") else os.getcwd())
+    dc = det_c or (r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg" if os.path.isfile(r"C:\Morrowind Remastered\profiles\OpenMW\openmw.cfg") else "")
     launch_app(dm, dc)

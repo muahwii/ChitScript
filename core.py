@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.3.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.4.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -988,3 +988,25 @@ def export_modpack_bundle(out_dir: Path, cfg_path: Optional[Path], items: List[F
                 lo.append(ln.split("=", 1)[1].strip())
     (out_dir / "loadorder.txt").write_text("\n".join(lo) + "\n", encoding="utf-8", newline="\n")
     return ["ChitScript_Health_Badge.svg", "Modpack_Audit_Report.md", "loadorder.txt"]
+
+def auto_detect_openmw_paths() -> tuple[str, str]:
+    cands = [
+        Path.home() / "Documents/My Games/OpenMW/openmw.cfg",
+        Path.home() / "OneDrive/Documents/My Games/OpenMW/openmw.cfg",
+        Path(os.environ.get("LOCALAPPDATA", "")) / "openmw/openmw.cfg",
+    ]
+    for drive in ("C:/", "D:/", "E:/"):
+        dp = Path(drive)
+        if dp.is_dir():
+            for p in dp.glob("*Morrowind*/profiles/*/openmw.cfg"): cands.append(p)
+            for p in dp.glob("*OpenMW*/profiles/*/openmw.cfg"): cands.append(p)
+    valid = [p for p in cands if p.is_file()]
+    cfg_p = max(valid, key=lambda p: p.stat().st_mtime) if valid else None
+    mods_dir = ""
+    if cfg_p:
+        mo2_mods = cfg_p.parent.parent.parent / "mods"
+        if mo2_mods.is_dir(): mods_dir = str(mo2_mods)
+        else:
+            dirs = [d for _, d in parse_cfg(cfg_p)[0] if d.is_dir()]
+            if dirs: mods_dir = str(dirs[-1].parent)
+    return (mods_dir, str(cfg_p) if cfg_p else "")
