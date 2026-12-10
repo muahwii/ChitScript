@@ -452,6 +452,12 @@ def launch_app(def_mods: str, def_cfg: str):
     ttk.Button(lo_grp, text="Backup cfg", command=_cfg_snap).pack(side="left")
     ttk.Button(lo_grp, text="Restore cfg...", command=_cfg_rest).pack(side="left", padx=(6, 0))
     ttk.Button(lo_grp, text="Package Mod .zip...", command=_pkg_mod).pack(side="left", padx=(6, 0))
+    def _exp_pack():
+        if d := filedialog.askdirectory(title="Select Output Folder for Modpack Bundle & SVG Badge"):
+            cp = Path(cfg_var.get()) if cfg_var.get().strip() else None
+            files = export_modpack_bundle(Path(d), cp, findings, health_state[0])
+            status.set(f"Exported {", ".join(files)} -> {Path(d).name}")
+    ttk.Button(lo_grp, text="Export Modpack...", command=_exp_pack).pack(side="left", padx=(6, 0))
     health_state = [compute_health_score([], "default"), None]
     h_grp = ttk.LabelFrame(tab_diag, text="Modlist Health Score & History", padding=10); h_grp.pack(fill="x", pady=(0, 10))
     h_lbl = ttk.Label(h_grp, text="Overall Health: --/100 (Run Scan F5 to compute)", font=("Consolas", 10, "bold")); h_lbl.pack(anchor="w")

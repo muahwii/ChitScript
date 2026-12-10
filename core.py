@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.0.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.1.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -958,3 +958,25 @@ def package_mod_release(mod_dir: Path, out_zip: Path) -> int:
             zf.write(p, arcname=str(Path(mod_dir.name) / rel))
             count += 1
     return count
+
+def export_modpack_bundle(out_dir: Path, cfg_path: Optional[Path], items: List[Finding], sc: dict) -> List[str]:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    score = int(sc.get("overall", 0))
+    color = "#2ea44f" if score >= 90 else ("#d29922" if score >= 70 else "#cf222e")
+    svg = (
+        f'<svg xmlns="http://w3.org" width="186" height="20">'
+        f'<rect width="122" height="20" rx="3" fill="#24292f"/>'
+        f'<rect x="122" width="64" height="20" rx="3" fill="{color}"/>'
+        f'<text x="61" y="14" fill="#fff" font-family="Segoe UI,Verdana,sans-serif" font-size="11" text-anchor="middle">ChitScript Health</text>'
+        f'<text x="154" y="14" fill="#fff" font-family="Segoe UI,Verdana,sans-serif" font-size="11" font-weight="bold" text-anchor="middle">{score}/100</text>'
+        f'</svg>\n'
+    )
+    (out_dir / "ChitScript_Health_Badge.svg").write_text(svg, encoding="utf-8", newline="\n")
+    (out_dir / "Modpack_Audit_Report.md").write_text(format_health_report(sc, items, None, "md"), encoding="utf-8", newline="\n")
+    lo = [f"# Load Order exported by {APP_NAME} v{APP_VERSION}"]
+    if cfg_path and cfg_path.is_file():
+        for ln in cfg_path.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            if ln.strip().lower().startswith("content="):
+                lo.append(ln.split("=", 1)[1].strip())
+    (out_dir / "loadorder.txt").write_text("\n".join(lo) + "\n", encoding="utf-8", newline="\n")
+    return ["ChitScript_Health_Badge.svg", "Modpack_Audit_Report.md", "loadorder.txt"]
