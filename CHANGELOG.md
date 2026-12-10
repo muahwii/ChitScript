@@ -1,4 +1,7 @@
-﻿## v1.8.6
+﻿## v1.8.7
+- **OpenMW_NativeLoader v1.27.0 (SDK v5) Sync:** Added `pollPluginEvents` to `CS071` (33 Lua bridge symbols) and required `I.OpenMWNative.version >= 5` check in `CS072`.
+
+## v1.8.6
 - **Left-to-Right Lua Lexer (CS030) & Health Score Calibration:** Replaced multi-pass regex stripping with a single left-to-right Lua comment/string lexer (fixing -- [[ comment false positives) and capped per-rule Health Score deductions at 24 pts.
 
 ## v1.8.5
