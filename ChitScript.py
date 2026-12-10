@@ -79,6 +79,26 @@ def _open_backup_manager(parent, mods_str: str, cfg_str: str, on_restored):
     ttk.Button(bar, text="Restore Selected Backup", command=_do_restore).pack(side="right")
     ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
 
+def _open_rule_tester(parent):
+    ok, vmsg = validate_custom_rules()
+    w = tk.Toplevel(parent); w.title("Custom Regex Rule Tester"); w.geometry("680x460"); w.transient(parent); w.grab_set()
+    ttk.Label(w, text=f"custom_rules.json: {vmsg}", foreground="#15803d" if ok else "#b91c1c").pack(anchor="w", padx=10, pady=(8, 4))
+    top = ttk.Frame(w, padding=(10, 2)); top.pack(fill="x")
+    ttk.Label(top, text="Regex Pattern:").pack(side="left")
+    pat_var = tk.StringVar(value=r"\bprint\s*\(")
+    ttk.Entry(top, textvariable=pat_var).pack(side="left", fill="x", expand=True, padx=6)
+    sample = tk.Text(w, height=8, font=("Consolas", 10), bg="#1e1e1e", fg="#d4d4d4", insertbackground="#ffffff"); sample.pack(fill="both", expand=True, padx=10, pady=4)
+    sample.insert("1.0", "local function onUpdate(dt)\n    print('debug tick')\nend\n")
+    out = tk.Text(w, height=6, font=("Consolas", 9), wrap="word"); out.pack(fill="x", padx=10, pady=(0, 6))
+    def _run_test():
+        valid, hits = test_custom_rule(pat_var.get(), sample.get("1.0", "end-1c"))
+        out.delete("1.0", "end")
+        out.insert("1.0", "\n".join(hits) if hits else ("No matches." if valid else "Invalid regex."))
+    bar = ttk.Frame(w, padding=8); bar.pack(fill="x")
+    ttk.Button(bar, text="Run Regex Test", command=_run_test).pack(side="right")
+    ttk.Button(bar, text="Close", command=w.destroy).pack(side="right", padx=6)
+    _run_test()
+
 def launch_app(def_mods: str, def_cfg: str):
     try:
         import ctypes
@@ -276,6 +296,7 @@ def launch_app(def_mods: str, def_cfg: str):
     ttk.Button(c_grp, text="Edit openmw.cfg", command=lambda: open_in_pad(cfg_var.get(), 1)).pack(side="left")
     ttk.Button(c_grp, text="Edit settings.cfg", command=lambda: open_in_pad(str(Path.home() / "Documents/My Games/OpenMW/settings.cfg"), 1)).pack(side="left", padx=6)
     ttk.Button(c_grp, text="Edit custom_rules.json", command=lambda: open_in_pad(str(ensure_custom_rules()), 1)).pack(side="left")
+    ttk.Button(c_grp, text="Test Custom Rule...", command=lambda: _open_rule_tester(root)).pack(side="left", padx=(6, 0))
     ttk.Button(c_grp, text="Backup openmw.cfg", command=lambda: (cp := Path(cfg_var.get())).is_file() and (shutil.copy2(cp, cp.with_name(f"openmw.cfg.{datetime.now().strftime('%Y%m%d_%H%M%S')}.bak")), status.set("Config backed up"))).pack(side="left", padx=6)
     ttk.Button(c_grp, text="Restore .bak Backup...", command=lambda: _open_backup_manager(root, mods_var.get(), cfg_var.get(), lambda m: (run_scan(), status.set(m)))).pack(side="left", padx=(0, 6))
     ttk.Button(c_grp, text="Open Saves Folder", command=lambda: (sv := Path.home() / "Documents/My Games/OpenMW/saves").is_dir() and os.startfile(str(sv))).pack(side="left")

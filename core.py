@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.12.0"
+APP_NAME, APP_VERSION = "ChitScript", "1.13.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -643,3 +643,23 @@ def format_vfs_matrix(summary: dict, fmt: str = "csv") -> str:
     for f in summary["findings"]:
         lines.append(f"- `{f.mod_name}`: {f.message}")
     return "\n".join(lines) + "\n"
+
+def validate_custom_rules() -> tuple:
+    p = ensure_custom_rules()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, list): return False, "custom_rules.json must be a JSON array of rule objects."
+        for i, r in enumerate(data, 1):
+            if not isinstance(r, dict) or not r.get("pattern"): return False, f"Rule #{i} missing 'pattern'."
+            re.compile(r["pattern"])
+        return True, f"Valid JSON ({len(data)} custom rule(s) compiled cleanly)."
+    except Exception as ex:
+        return False, f"Invalid custom_rules.json: {ex}"
+
+def test_custom_rule(pattern: str, sample: str) -> tuple:
+    try:
+        rx = re.compile(pattern)
+        hits = [f"Ln {i}: {ln.strip()}" for i, ln in enumerate(sample.splitlines(), 1) if rx.search(ln)]
+        return True, hits
+    except Exception as ex:
+        return False, [f"Regex error: {ex}"]
