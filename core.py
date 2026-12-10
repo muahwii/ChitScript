@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "1.21.2"
+APP_NAME, APP_VERSION = "ChitScript", "1.21.3"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -787,7 +787,10 @@ def audit_overlay_ini(ini_path: Path, mod_name: str = "OpenMW_NativeLoader") -> 
             lo, hi = ranges[kl]
             if not re.fullmatch(r"-?\d+", v) or not (lo <= int(v) <= hi):
                 out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' outside valid range {lo}..{hi}.", f"Set {k} to an integer between {lo} and {hi}."))
-        elif kl == "bindkey":`n            if not re.fullmatch(r"0x(?:0|[0-9A-Fa-f]{1,2})", v):`n                out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be 0x0 or a 2-digit hex virtual-key code.", "Set bindKey=0x0 (disabled) or e.g. 0x70 (F1)."))`n        elif kl == "bindkey":
+        elif kl == "bindkey":
+            if not re.fullmatch(r"0x(?:0|[0-9A-Fa-f]{1,2})", v):
+                out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be 0x0 or a 2-digit hex virtual-key code.", "Set bindKey=0x0 (disabled) or e.g. 0x70 (F1)."))
+        elif kl in hex_keys:
             if not re.fullmatch(r"0x(?:0|[0-9A-Fa-f]{1,2})", v):
                 out.append(Finding("WARN", "CS074", mod_name, sp, idx, f"overlay_config.ini '{k}={v}' must be 0x0 or a 2-digit hex virtual-key code.", "Set bindKey=0x0 (disabled) or e.g. 0x70 (F1)."))
         elif kl in hex_keys:
