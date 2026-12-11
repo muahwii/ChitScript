@@ -247,7 +247,7 @@ static void WriteTextFile(const fs::path& p, const std::string& content) {
     f.write(content.data(), (std::streamsize)content.size());
 }
 
-static void BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) {
+static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) {
     std::ifstream in(srcPath);
     if (!in) throw std::runtime_error("Cannot open " + srcPath.string());
     std::vector<LineItem> items;
@@ -418,60 +418,68 @@ WriteTextFile(scrDir / "global.lua", gOut);
 }
 WriteTextFile(modRoot / (modName + ".omwscripts"), omwOut);
 WriteTextFile(l10nDir / "en.yaml", std::string("ModName: \"") + modName + "\"\n");
+    return modRoot;
 }
 int main(int argc, char** argv) {
-try {
-std::string a1 = (argc >= 2) ? argv[1] : "-h";
-if (a1 == "-h" || a1 == "--help") {
-std::puts("ChitLang Native C++20 Compiler v2.3 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new  [out_dir]\n  chit check <file.chit>\n  chit watch <file.chit> [mods_dir]");
-return 0;
-}
-fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
-if (a1 == "new") {
-std::string name = (argc >= 3) ? argv[2] : "NewChitMod";
-fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : fs::current_path();
-fs::path outF = outDir / (name + ".chit");
-std::string tpl = std::string("mod \"") + name + R"TPL(" version "1.0.0"
+    try {
+        std::string a1 = (argc >= 2) ? argv[1] : "-h";
+        if (a1 == "-h" || a1 == "--help") {
+            std::puts("ChitLang Native C++20 Compiler v2.4 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit watch <file.chit> [mods_dir]");
+            return 0;
+        }
+        fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
+        if (a1 == "new") {
+            std::string name = (argc >= 3) ? argv[2] : "NewChitMod";
+            fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : fs::current_path();
+            fs::path outF = outDir / (name + ".chit");
+            std::string tpl = std::string("mod \"") + name + R"TPL(" version "1.0.0"
 import math, entity, combat, world, native, ui
 
 on key("G"):
     say ")TPL" + name + R"TPL( active @ {native.fps()} FPS!"
 )TPL";
-WriteTextFile(outF, tpl);
-std::puts(("[OK] Scaffolded " + outF.string()).c_str());
-} else if (a1 == "check") {
-fs::path src = argv[2];
-BuildChitFile(src, fs::temp_directory_path() / "chit_check");
-std::puts(("[OK] " + src.filename().string() + " valid (Pure C++20 ChitLang v2.3)").c_str());
-} else if (a1 == "build") {
-fs::path src = argv[2];
-fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
-BuildChitFile(src, mods);
-std::puts(("[OK] Compiled " + src.filename().string() + " -> " + (mods / src.stem()).string()).c_str());
-} else if (a1 == "watch") {
-fs::path src = fs::weakly_canonical(argv[2]);
-fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
-fs::file_time_type last{};
-std::puts(("[WATCH] Pure C++20 watching " + src.string() + " (Ctrl+C to stop)").c_str());
-while (true) {
-if (fs::exists(src)) {
-auto cur = fs::last_write_time(src);
-if (cur != last) {
-last = cur;
-try { BuildChitFile(src, mods); std::puts(("[OK] Recompiled " + src.filename().string()).c_str()); }
-catch (const std::exception& ex) { std::puts((std::string("[ERR] ") + ex.what()).c_str()); }
-}
-}
-std::this_thread::sleep_for(std::chrono::milliseconds(350));
-}
-} else {
-fs::path src = argv[1];
-BuildChitFile(src, defaultMods);
-std::puts(("[OK] Compiled " + src.filename().string()).c_str());
-}
-return 0;
-} catch (const std::exception& e) {
-std::puts((std::string("[ERR] ") + e.what()).c_str());
-return 1;
-}
+            WriteTextFile(outF, tpl);
+            std::puts(("[OK] Scaffolded " + outF.string()).c_str());
+        } else if (a1 == "check") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            fs::path outRoot = BuildChitFile(src, fs::temp_directory_path() / "chit_check");
+            std::puts(("[OK] " + src.filename().string() + " -> " + outRoot.filename().string() + " valid (Pure C++20 ChitLang v2.4)").c_str());
+        } else if (a1 == "build") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
+            fs::path outRoot = BuildChitFile(src, mods);
+            std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());
+        } else if (a1 == "watch") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = fs::weakly_canonical(argv[2]);
+            fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
+            fs::file_time_type last{};
+            std::puts(("[WATCH] Pure C++20 watching " + src.string() + " (Ctrl+C to stop)").c_str());
+            while (true) {
+                if (fs::exists(src)) {
+                    auto cur = fs::last_write_time(src);
+                    if (cur != last) {
+                        last = cur;
+                        try {
+                            fs::path outRoot = BuildChitFile(src, mods);
+                            std::puts(("[OK] Recompiled " + src.filename().string() + " -> " + outRoot.string()).c_str());
+                        } catch (const std::exception& ex) {
+                            std::puts((std::string("[ERR] ") + ex.what()).c_str());
+                        }
+                    }
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(350));
+            }
+        } else {
+            fs::path src = argv[1];
+            fs::path outRoot = BuildChitFile(src, defaultMods);
+            std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());
+        }
+        return 0;
+    } catch (const std::exception& e) {
+        std::puts((std::string("[ERR] ") + e.what()).c_str());
+        return 1;
+    }
 }
