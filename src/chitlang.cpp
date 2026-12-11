@@ -579,8 +579,18 @@ on key("G"):
             fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
             fs::path outRoot = BuildChitFile(src, mods);
             std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());        } else if (a1 == "doctor") {
-            fs::path mods = (argc >= 3) ? fs::path(argv[2]) : defaultMods;
-            fs::path cfg = (argc >= 4) ? fs::path(argv[3]) : fs::path(R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)");
+            fs::path mods = defaultMods;
+            fs::path cfg = fs::path(R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)");
+            if (argc >= 3) {
+                fs::path p2(argv[2]);
+                if (fs::is_regular_file(p2) && p2.extension() == ".cfg") {
+                    cfg = p2;
+                    if (argc >= 4) mods = fs::path(argv[3]);
+                } else {
+                    mods = p2;
+                    if (argc >= 4) cfg = fs::path(argv[3]);
+                }
+            }
             RunChitDoctor(mods, cfg);
         } else if (a1 == "watch") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
