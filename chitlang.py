@@ -422,3 +422,46 @@ def build_chit_mod(chit_path: pathlib.Path, out_mods_dir: pathlib.Path) -> pathl
     if res["global_lua"]: (scr_dir / "global.lua").write_text(res["global_lua"], encoding="utf-8", newline="\n")
     (l10n_dir / "en.yaml").write_text(res["l10n_yaml"], encoding="utf-8", newline="\n")
     return mod_root
+if __name__ == "__main__":
+    import sys, time
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help"):
+        print("ChitLang Standalone Compiler v2.2\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit watch <file.chit> [mods_dir]")
+        sys.exit(0)
+    cmd = args[0].lower()
+    default_mods = pathlib.Path(r"C:\Morrowind Remastered\mods")
+    if cmd == "new":
+        name = re.sub(r'[^A-Za-z0-9_]', '', args[1]) if len(args) > 1 else "NewChitMod"
+        out_dir = pathlib.Path(args[2]) if len(args) > 2 else pathlib.Path.cwd()
+        target = out_dir / f"{name}.chit"
+        target.write_text(f'mod "{name}" version "1.0.0"\nimport math, entity, combat, world, native, ui\n\non key("G"):\n    say "{name} active @ {{native.fps()}} FPS!"\n', encoding="utf-8", newline="\n")
+        print(f"[OK] Scaffolded {target}")
+    elif cmd == "check":
+        src_p = pathlib.Path(args[1])
+        res = compile_chit(src_p.read_text(encoding="utf-8"), default_mod=src_p.stem, base_dir=src_p.parent)
+        print(f"[OK] {src_p.name} valid -> {res['mod_name']} v{res['version']} (PLAYER={'yes'}, GLOBAL={'yes' if res['global_lua'] else 'no'})")
+    elif cmd == "build":
+        src_p = pathlib.Path(args[1])
+        mods_dir = pathlib.Path(args[2]) if len(args) > 2 else default_mods
+        out_mod = build_chit_mod(src_p, mods_dir)
+        print(f"[OK] Compiled {src_p.name} -> {out_mod}")
+    elif cmd == "watch":
+        src_p = pathlib.Path(args[1]).resolve()
+        mods_dir = pathlib.Path(args[2]) if len(args) > 2 else default_mods
+        last_m = 0.0
+        print(f"[WATCH] Watching {src_p} -> {mods_dir} (Ctrl+C to stop)")
+        while True:
+            if src_p.exists():
+                m = src_p.stat().st_mtime
+                if m != last_m:
+                    last_m = m
+                    try:
+                        out_mod = build_chit_mod(src_p, mods_dir)
+                        print(f"[OK] Recompiled {src_p.name} -> {out_mod}")
+                    except Exception as ex:
+                        print(f"[ERR] {ex}")
+            time.sleep(0.4)
+    else:
+        src_p = pathlib.Path(args[0])
+        out_mod = build_chit_mod(src_p, default_mods)
+        print(f"[OK] Compiled {src_p.name} -> {out_mod}")
