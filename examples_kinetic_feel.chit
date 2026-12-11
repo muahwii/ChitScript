@@ -1,0 +1,14 @@
+mod "KineticFeel" version "1.0.0"
+
+on hit(attacker, target, dmg) {
+    guard target.valid and dmg >= 15
+    native rumble(0.85, 0.18)
+    native hitstop(45)
+    say "Heavy strike: {dmg} DMG @ {native fps()} FPS"
+}
+
+every 0.5s {
+    if player.hp_pct < 0.25 {
+        native rumble(0.35, 0.10)
+    }
+}

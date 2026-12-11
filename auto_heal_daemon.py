@@ -1,4 +1,4 @@
-﻿import os, sys, re, json, time, ctypes, shutil, pathlib, traceback
+import os, sys, re, json, time, ctypes, shutil, pathlib, traceback
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 mutex = kernel32.CreateMutexW(None, True, "Local\\OpenMW_PySelfHeal_Singleton")
@@ -15,7 +15,7 @@ LOG_OUT = pathlib.Path(r"C:\Users\s9045\OneDrive\Desktop\auto_heal_daemon.log")
 STATE_FILE = pathlib.Path(r"C:\Users\s9045\OneDrive\Desktop\.auto_heal_state.json")
 BRIDGE_SRC = pathlib.Path(r"C:\Users\s9045\OneDrive\Desktop\OpenMW_NativeLoader\lua_mod\OpenMW_NativeBridge")
 BRIDGE_MO2 = pathlib.Path(r"C:\Morrowind Remastered\mods\OpenMW_NativeBridge")
-EXTS = {".lua", ".yaml", ".yml", ".py", ".cpp", ".h"}
+EXTS = {".lua", ".yaml", ".yml", ".omwscripts", ".cpp", ".h", ".py", ".chit"}
 SKIP = {".git", "build", "dist", "__pycache__"}
 mtimes = {}
 _log_cache = []
