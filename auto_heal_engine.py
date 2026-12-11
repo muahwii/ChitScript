@@ -98,9 +98,24 @@ def heal_cpp_project(repo_dir: Path) -> dict:
                     if nl != lines[li]: lines[li] = nl; patched += 1; changed = True
             if changed: cf.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
             else: errs.extend([l for l in out.splitlines() if "error:" in l][:5])
-        if not errs: return {"ok": True, "patched": patched, "errors": []}
+        if not errs and not any(
+            subprocess.run([gpp, "-fsyntax-only", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                            f"-I{src_dir}", f"-I{repo_dir / 'third_party/minhook/include'}", str(cf)],
+                           capture_output=True).returncode != 0
+            for cf in cpp_files
+        ):
+            return {"ok": True, "patched": patched, "errors": []}
+    final_errs = []
+    for cf in cpp_files:
+        proc = subprocess.run([gpp, "-fsyntax-only", "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                               f"-I{src_dir}", f"-I{repo_dir / 'third_party/minhook/include'}", str(cf)],
+                              capture_output=True, text=True)
+        if proc.returncode != 0:
+            final_errs.extend([l for l in (proc.stdout + chr(10) + proc.stderr).splitlines() if "error:" in l][:5])
+    if not final_errs:
+        return {"ok": True, "patched": patched, "errors": []}
     for p, b in snapshots.items(): p.write_bytes(b)
-    return {"ok": False, "patched": 0, "errors": errs}
+    return {"ok": False, "patched": 0, "errors": final_errs}
 
 def heal_python_project(repo_dir: Path) -> dict:
     patched, errors = 0, []
