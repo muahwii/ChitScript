@@ -140,7 +140,7 @@ def setup_chitlang_studio_tab(nb, get_mods_dir):
     actions.pack(fill="x", pady=(6, 0))
     ttk.Button(actions, text="Format (chit fmt)", command=lambda: run_chit_cmd(["fmt", cur_file.get()], reload_after=True)).pack(side="left", padx=(0, 4))
     ttk.Button(actions, text="Lint (chit lint)", command=lambda: run_chit_cmd(["lint", cur_file.get()])).pack(side="left", padx=4)
-    ttk.Button(actions, text="Audit 100/100 (chit audit)", command=lambda: run_chit_cmd(["audit", cur_file.get()])).pack(side="left", padx=4)
+    ttk.Button(actions, text="Audit 100/100 (chit audit)", command=lambda: run_chit_cmd(["audit", cur_file.get()])).pack(side="left", padx=4); ttk.Button(actions, text="Emit Lua (chit emit)", command=lambda: run_chit_cmd(["emit", cur_file.get()])).pack(side="left", padx=4)
     ttk.Button(actions, text="Compile Mod (chit build)", command=lambda: run_chit_cmd(["build", cur_file.get(), get_mods_dir()])).pack(side="left", padx=4)
     ttk.Button(actions, text="Build & Launch Game (chit dev)", command=lambda: run_chit_cmd(["dev", cur_file.get(), get_mods_dir()])).pack(side="right")
 

@@ -88,6 +88,8 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    fps = function() return (type(_OpenMWNative_GetFps) == 'function') and _OpenMWNative_GetFps() or ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 0) end,\n"
             "    frame_ms = function() return (type(_OpenMWNative_GetFrameMs) == 'function') and _OpenMWNative_GetFrameMs() or (1000.0 / math.max(1.0, ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 60.0))) end,\n"
             "    lua_calls = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local c = _OpenMWNative_GetLuaStats(); return c or 0 end; return 0 end,\n"
+            "    lua_mem_kb = function() return (type(_OpenMWNative_GetLuaMemKB) == 'function') and _OpenMWNative_GetLuaMemKB() or math.floor(collectgarbage('count')) end,\n"
+            "    gc_step = function(s) if type(_OpenMWNative_GcStep) == 'function' then return _OpenMWNative_GcStep(tonumber(s) or 2) end; return collectgarbage('step', tonumber(s) or 2) and 1 or 0 end,\n"
             "    lua_states = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local _, s = _OpenMWNative_GetLuaStats(); return s or 0 end; return 0 end,\n"
             "    cap_fps = function(n) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand('SetTargetFps', tostring(math.floor(tonumber(n) or 0))) end end,\n"
             "    send = function(ch, p) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand(tostring(ch), tostring(p or '')) end end,\n"
@@ -235,7 +237,30 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
         std::string s = items[idx].text;
         idx++;
         std::smatch m;
-        if (s.rfind("guard ", 0) == 0) {
+        if (s.rfind("match ", 0) == 0 && s.back() == ':') {
+            static int matchSeq = 0;
+            std::string mv = "_m" + std::to_string(matchSeq++);
+            out.push_back(luaInd + "local " + mv + " = " + TranspileExpr(s.substr(6, s.size() - 7)));
+            bool firstCase = true;
+            while (idx < items.size() && items[idx].indent > ind) {
+                int cind = items[idx].indent;
+                std::string cs = items[idx].text;
+                if (cs.rfind("case ", 0) == 0 && cs.back() == ':') {
+                    idx++;
+                    std::string pat = Trim(cs.substr(5, cs.size() - 6));
+                    if (pat == "_") out.push_back(luaInd + "else");
+                    else {
+                        out.push_back(luaInd + (firstCase ? "if " : "elseif ") + mv + " == " + TranspileExpr(pat) + " then");
+                        firstCase = false;
+                    }
+                    auto cb = CompileStmts(items, idx, cind + 1, luaInd + "    ", usesRay, stateVars);
+                    out.insert(out.end(), cb.begin(), cb.end());
+                } else {
+                    idx++;
+                }
+            }
+            out.push_back(luaInd + "end");
+        } else if (s.rfind("guard ", 0) == 0) {
             out.push_back(luaInd + "if not (" + TranspileExpr(s.substr(6)) + ") then return end");
         } else if (s.rfind("return ", 0) == 0) {
             out.push_back(luaInd + "return " + TranspileExpr(s.substr(7)));
@@ -353,10 +378,10 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             classLines.push_back("local " + cn + " = {}\n" + cn + ".__index = " + cn);
             while (i < items.size() && items[i].indent > ind) {
                 int mind = items[i].indent; std::string ms = items[i].text; i++;
-                if (std::regex_match(ms, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\):$)RX"))) {
+                if (std::regex_match(ms, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\)(?:\s*->\s*[A-Za-z_][\w\[\]]*)?:$)RX"))) {
                     std::string mn = m[1].str(), rawArgs = m[2].str();
                     std::vector<std::string> cleanArgs; std::stringstream ss(rawArgs); std::string a;
-                    while (std::getline(ss, a, ',')) { a = Trim(a); if (!a.empty() && a != "self") cleanArgs.push_back(a); }
+                    while (std::getline(ss, a, ',')) { size_t col = a.find(':'); if (col != std::string::npos) a = a.substr(0, col); a = Trim(a); if (!a.empty() && a != "self") cleanArgs.push_back(a); }
                     std::string argStr; for (size_t k = 0; k < cleanArgs.size(); ++k) argStr += (k ? ", " : "") + cleanArgs[k];
                     auto mb = CompileStmts(items, i, mind + 1, "    ", usesRay, stateVars);
                     if (mn == "__init__") {
@@ -374,10 +399,12 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             std::vector<std::string> body;
             while (i < items.size() && items[i].indent > ind) { body.push_back(items[i].text); i++; }
             cppBlocks.push_back({fn, args, body});
-        } else if (std::regex_match(s, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\):$)RX"))) {
+        } else if (std::regex_match(s, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\)(?:\s*->\s*[A-Za-z_][\w\[\]]*)?:$)RX"))) {
             std::string fn = m[1].str(), fa = m[2].str();
             auto fb = CompileStmts(items, i, ind + 1, "    ", usesRay, stateVars);
-            funcLines.push_back("local function " + fn + "(" + fa + ")");
+            std::string cleanFa; std::stringstream fass(fa); std::string ftok;
+            while (std::getline(fass, ftok, ',')) { size_t c = ftok.find(':'); if (c != std::string::npos) ftok = ftok.substr(0, c); ftok = Trim(ftok); if (!ftok.empty()) cleanFa += (cleanFa.empty() ? "" : ", ") + ftok; }
+            funcLines.push_back("local function " + fn + "(" + cleanFa + ")");
             funcLines.insert(funcLines.end(), fb.begin(), fb.end());
             funcLines.push_back("end");
         } else if (std::regex_match(s, m, std::regex(R"RX(^every\s+([0-9.]+)s:$)RX"))) {
@@ -575,7 +602,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.10 (Zero Python)\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.11 (Zero Python)\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -640,10 +667,48 @@ int main(int argc, char** argv) {
                 }
             }
             if (!hasMod) { std::puts("[LINT WARN] Missing 'mod \"Name\" version \"x.y.z\"' header"); warnings++; }
+            std::regex defTypeRx(R"RX(^def\s+[A-Za-z_]\w*\(([^)]*)\)(?:\s*->\s*([A-Za-z_]\w*))?:$)RX");
+            static const std::unordered_set<std::string> validTypes = {"int","float","bool","str","list","dict","actor","void","any"};
+            std::istringstream iss2(raw);
+            std::string l2; size_t ln2 = 0;
+            while (std::getline(iss2, l2)) {
+                ln2++; std::string t2 = Trim(l2); std::smatch tm;
+                if (std::regex_match(t2, tm, defTypeRx)) {
+                    if (tm[2].matched && !validTypes.count(tm[2].str())) {
+                        std::puts(("[LINT WARN] Line " + std::to_string(ln2) + ": Unknown return type '" + tm[2].str() + "'").c_str());
+                        warnings++;
+                    }
+                    std::istringstream ps(tm[1].str()); std::string ptok;
+                    while (std::getline(ps, ptok, ',')) {
+                        size_t cpos = ptok.find(':');
+                        if (cpos != std::string::npos) {
+                            std::string ty = Trim(ptok.substr(cpos + 1));
+                            if (!ty.empty() && !validTypes.count(ty)) {
+                                std::puts(("[LINT WARN] Line " + std::to_string(ln2) + ": Unknown parameter type '" + ty + "'").c_str());
+                                warnings++;
+                            }
+                        }
+                    }
+                }
+            }
             fs::path tmpRoot = fs::temp_directory_path() / "chit_lint";
             fs::remove_all(tmpRoot);
             BuildChitFile(src, tmpRoot);
             std::puts(("[LINT] " + src.filename().string() + " passed compiler check (" + std::to_string(warnings) + " style warnings)").c_str());
+        } else if (a1 == "emit") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            fs::path tmpRoot = fs::temp_directory_path() / "chit_emit";
+            fs::remove_all(tmpRoot);
+            fs::path outRoot = BuildChitFile(src, tmpRoot);
+            for (const auto& entry : fs::recursive_directory_iterator(outRoot)) {
+                if (entry.is_regular_file() && entry.path().extension() == ".lua") {
+                    std::puts(("=== " + entry.path().filename().string() + " ===").c_str());
+                    std::ifstream lf(entry.path());
+                    std::string content((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
+                    std::puts(content.c_str());
+                }
+            }
         } else if (a1 == "new") {
             std::string name = (argc >= 3) ? argv[2] : "NewChitMod";
             fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : fs::current_path();
