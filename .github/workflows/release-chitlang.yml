@@ -1,0 +1,52 @@
+name: Release ChitLang Win64
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compile chitlang.exe (C++20 static)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -s -static src/chitlang.cpp -o dist/chitlang.exe
+
+      - name: Smoke-test chitlang.exe
+        shell: pwsh
+        run: |
+          ./dist/chitlang.exe -h
+          ./dist/chitlang.exe audit examples_kinetic_feel.chit
+
+      - name: Package release archive & SHA256SUMS
+        shell: pwsh
+        run: |
+          $tag = if ($env:GITHUB_REF_NAME -match '^v') { $env:GITHUB_REF_NAME } else { 'v2.9.0' }
+          $stage = "release_stage/ChitLang-$tag-win64"
+          New-Item -ItemType Directory -Force -Path "$stage/examples", "$stage/editors" | Out-Null
+          Copy-Item dist/chitlang.exe "$stage/chitlang.exe"
+          Copy-Item examples_kinetic_feel.chit "$stage/examples/examples_kinetic_feel.chit"
+          Copy-Item editors/chitlang-vscode "$stage/editors/chitlang-vscode" -Recurse
+          Copy-Item README.md, CHANGELOG.md, LICENSE "$stage/" -ErrorAction SilentlyContinue
+          $zipPath = "dist/ChitLang-$tag-win64.zip"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zipPath -Force
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLower()
+          "$hash  ChitLang-$tag-win64.zip" | Out-File -FilePath dist/SHA256SUMS.txt -Encoding ascii
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ChitLang-*-win64.zip
+            dist/SHA256SUMS.txt
+          generate_release_notes: true
