@@ -1,0 +1,9 @@
+mod "036_CsseInputInterceptTable" version "1.0.0"
+import csse, ui
+
+on init:
+    csse.consume_key(119, true)
+    log "CSSE v{csse.sdk_version()} active | F8 consumed={csse.is_key_down(119)}"
+
+on key("F8"):
+    toast "CSSE Input Hook", "F8 intercepted cleanly at WndProc layer!"

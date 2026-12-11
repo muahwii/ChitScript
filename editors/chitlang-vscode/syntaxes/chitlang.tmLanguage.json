@@ -63,7 +63,7 @@
     "native_blocks": {
       "patterns": [
         {
-          "name": "storage.type.native.chitlang",
+          "name": "storage.type.native|csse.chitlang",
           "match": "\\b(cpp_native|raw_lua)\\b"
         }
       ]
@@ -84,7 +84,7 @@
       "patterns": [
         {
           "name": "support.class.stdlib.chitlang",
-          "match": "\\b(math|entity|combat|world|native|events|ui|inventory|cpp|player|ray)\\b"
+          "match": "\\b(math|entity|combat|world|native|csse|events|ui|inventory|cpp|player|ray)\\b"
         }
       ]
     },

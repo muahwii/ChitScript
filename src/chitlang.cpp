@@ -136,6 +136,24 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    resolve = function(sym, pat) return (type(_OpenMWNative_Resolve) == 'function') and _OpenMWNative_Resolve(tostring(sym), tostring(pat)) or '0x0' end,\n"
             "    cosave_write = function(slot, fourcc, data) return (type(_OpenMWNative_WriteCoSave) == 'function') and (_OpenMWNative_WriteCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT'), tostring(data or '')) == 1) or false end,\n"
             "    cosave_read = function(slot, fourcc) return (type(_OpenMWNative_ReadCoSave) == 'function') and _OpenMWNative_ReadCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT')) or '' end,\n"
+            "    is_key_down = function(vk) return (type(_OpenMWNative_IsKeyDown) == 'function') and (_OpenMWNative_IsKeyDown(tonumber(vk) or 0) == true) or false end,\n"
+            "    consume_key = function(vk, en) return (type(_OpenMWNative_ConsumeKey) == 'function') and (_OpenMWNative_ConsumeKey(tonumber(vk) or 0, en ~= false) == true) or false end,\n"
+            "}\nlocal csse = native",
+            {}
+        }},
+        {"csse", {
+            {},
+            "local csse = {\n"
+            "    sdk_version = function() return (type(_OpenMWNative_GetVersion) == 'function') and _OpenMWNative_GetVersion() or 0 end,\n"
+            "    call = function(fn, arg) return (type(_OpenMWNative_Call) == 'function') and _OpenMWNative_Call(tostring(fn), tostring(arg or '')) or '' end,\n"
+            "    resolve = function(sym, pat) return (type(_OpenMWNative_Resolve) == 'function') and _OpenMWNative_Resolve(tostring(sym), tostring(pat)) or '0x0' end,\n"
+            "    cosave_write = function(slot, fourcc, data) return (type(_OpenMWNative_WriteCoSave) == 'function') and (_OpenMWNative_WriteCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT'), tostring(data or '')) == 1) or false end,\n"
+            "    cosave_read = function(slot, fourcc) return (type(_OpenMWNative_ReadCoSave) == 'function') and _OpenMWNative_ReadCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT')) or '' end,\n"
+            "    is_key_down = function(vk) return (type(_OpenMWNative_IsKeyDown) == 'function') and (_OpenMWNative_IsKeyDown(tonumber(vk) or 0) == true) or false end,\n"
+            "    consume_key = function(vk, en) return (type(_OpenMWNative_ConsumeKey) == 'function') and (_OpenMWNative_ConsumeKey(tonumber(vk) or 0, en ~= false) == true) or false end,\n"
+            "    fps = function() return (type(_OpenMWNative_GetFps) == 'function') and _OpenMWNative_GetFps() or 0 end,\n"
+            "    frame_ms = function() return (type(_OpenMWNative_GetFrameMs) == 'function') and _OpenMWNative_GetFrameMs() or 0 end,\n"
+            "    ping = function(m) return (type(_OpenMWNative_Ping) == 'function') and _OpenMWNative_Ping(tostring(m or 'ping')) or '' end,\n"
             "}",
             {}
         }},
@@ -1524,7 +1542,7 @@ static std::vector<ValidationIssue> ValidateChitFile(const fs::path& src) {
 
     const auto& db = GetStdlib();
     static const std::unordered_set<std::string> kValidMods = {
-        "math","entity","combat","world","native","events","ui","inventory",
+        "math","entity","combat","world","native","csse","events","ui","inventory",
         "quest","faction","audio","shader","ai","magic","alchemy"
     };
     static const std::unordered_set<std::string> kKnownPrefixes = {
@@ -1676,7 +1694,7 @@ int main(int argc, char** argv) {
             std::string line;
             size_t lineNo = 0, warnings = 0;
             bool hasMod = false;
-            static const std::unordered_set<std::string> validMods = {"math","entity","combat","world","native","events","ui","inventory"};
+            static const std::unordered_set<std::string> validMods = {"math","entity","combat","world","native","csse","events","ui","inventory"};
             while (std::getline(iss, line)) {
                 lineNo++;
                 if (!line.empty() && line.back() == '\r') line.pop_back();
