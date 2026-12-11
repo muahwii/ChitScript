@@ -261,7 +261,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hTab = CreateWindowExA(0, WC_TABCONTROLA, "", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, hWnd, (HMENU)IDC_TAB, nullptr, nullptr);
             TCITEMA tie{};
             tie.mask = TCIF_TEXT;
-            tie.pszText = const_cast<char*>("ChitLang C++20 Studio (Dark IDE -- Zero Python)");
+            tie.pszText = const_cast<char*>("ChitLang Studio -- Native C++20 IDE");
             TabCtrl_InsertItem(g_hTab, 0, &tie);
 
             g_hPath = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
@@ -289,7 +289,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hCode, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hLog,  WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
 
-            AppendLog("ChitScript Native C++20 Studio v2.12.0 (Dark IDE + Syntax Highlighting -- Zero Python)");
+            AppendLog("ChitLang Studio v2.12.0 -- Native C++20 OpenMW Compiler & IDE");
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;

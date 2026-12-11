@@ -18,7 +18,7 @@
   - Inspect mod file conflicts, missing `.omwsave` masters, MO2/OneDrive `openmw.log` errors (auto-mapped to offending mod files), and `overlay_telemetry.csv` 1%-low FPS metrics in GUI or headless CLI/CI mode.
 
 ## Quick Start
-1. Download **`ChitScript-win64.zip`** from [GitHub Releases](https://github.com) (verify with `SHA256SUMS.txt`), extract it, and run **`ChitScript.exe`** (Windows x64, no Python install needed).
+1. Download **`ChitScript-win64.zip`** from [GitHub Releases](https://github.com) (verify with `SHA256SUMS.txt`), extract it, and run **`ChitScript.exe`** (Windows x64 native C++20 binary).
 2. ChitScript automatically detects your **Mods Folder** and **`openmw.cfg`** on startup (or click **`Auto-Detect Paths`** under **Diagnostics & Config**), then press **`F5` (Scan)** and **`Batch Auto-Fix...`**.
 3. While playing OpenMW with `OpenMW_NativeLoader`, click **`Live OpenMW`** to inspect live telemetry or hot-inject Lua snippets.
 
@@ -36,7 +36,7 @@
 
 - **CS080 / CS081**: Orphaned `.lua` script file detection (`CS080`) and missing `l10n/<Domain>/en.yaml` key detection (`CS081`).
 
-## ChitLang Native C++20 Compiler (`chitlang.exe` v2.11.0 -- Pure C++20)
+## ChitLang Native C++20 Compiler (`chitlang.exe` v2.12.0)
 Write expressive, indentation-based `.chit` gameplay scripts that compile ahead-of-time into nil-safe **OpenMW 0.51+ Lua** (`PLAYER` + `GLOBAL` + `.omwscripts` + `l10n`) and inline **C++20 `OpenMW_NativeLoader` `.dll` plugins**:
 - **8 Tree-Shaken Standard Library Modules:** `math`, `entity`, `combat`, `world`, `native`, `events`, `ui`, and `inventory`.
 - **Language Features:** Indentation blocks (`:`), OOP `class` metatables, persistent savegame `state`, list comprehensions, multi-file `include`, `raw_lua:` escape hatch, and inline `cpp_native` DLL compilation.
