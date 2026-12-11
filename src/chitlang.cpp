@@ -109,7 +109,7 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
         }},
         {"ui", {
             {"local util = require('openmw.util')"},
-            "local _std_ui = ui\n"
+            "local _std_ui = require('openmw.ui')\n"
             "local _chitWidgets = {}\n"
             "local ui_lib = {\n"
             "    showMessage = function(m) if _std_ui and _std_ui.showMessage then _std_ui.showMessage(tostring(m or '')) end end,\n"
