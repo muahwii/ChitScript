@@ -109,8 +109,15 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
         }},
         {"ui", {
             {"local util = require('openmw.util')"},
-            "local _std_ui = ui\nlocal _chitWidgets = {}\n"
+            "local _std_ui = ui\n"
+            "local _chitWidgets = {}\n"
             "local ui_lib = {\n"
+            "    showMessage = function(m) if _std_ui and _std_ui.showMessage then _std_ui.showMessage(tostring(m or '')) end end,\n"
+            "    create = function(...) return _std_ui.create(...) end,\n"
+            "    content = function(...) return _std_ui.content(...) end,\n"
+            "    texture = function(...) return _std_ui.texture(...) end,\n"
+            "    TYPE = _std_ui.TYPE,\n"
+            "    layers = _std_ui.layers,\n"
             "    text = function(id, x, y, msg, sz)\n"
             "        local k = tostring(id); if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end) end\n"
             "        _chitWidgets[k] = _std_ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 20) }, content = _std_ui.content({ { type = _std_ui.TYPE.Text, props = { text = tostring(msg or ''), textSize = sz or 16, textColor = util.color.rgb(0.95, 0.95, 0.95) } } }) })\n"
@@ -401,7 +408,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         for (const auto& r : it->second.reqs) reqs.insert(r);
         stdBlocks.push_back(it->second.playerLua);
         if (im == "math") stdBlocks.push_back("local math = setmetatable(math_lib, { __index = _std_math })");
-        if (im == "ui") stdBlocks.push_back("local ui = setmetatable(ui_lib, { __index = _std_ui })");
+        if (im == "ui") stdBlocks.push_back("local ui = ui_lib");
         for (const auto& gh : it->second.globalHandlers) {
             if (seenGh.insert(gh.first).second) globalHandlers.push_back({gh.first, {gh.second}});
         }
