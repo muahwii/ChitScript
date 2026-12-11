@@ -1,3 +1,9 @@
+## v2.11.0
+- **100% Pure C++20 Codebase (Zero Python):** Ported the desktop GUI to native Win32 C++20 (src/chitscript_gui.cpp -> dist/ChitScript.exe), replaced the git pre-commit hook with a -Wall -Wextra -Werror C++20 gate, and removed all legacy .py files.
+- **ChitLang Language & Compiler Upgrades:** Added match / case pattern matching, typed function parameter/return annotations (def calc(dmg: float) -> float:) with static type validation in chit lint, 
+ative.lua_mem_kb() / 
+ative.gc_step(), and chit emit <file.chit>.
+- **Automated CI/CD Releases:** Added .github/workflows/release-chitlang.yml to compile both chitlang.exe and ChitScript.exe and publish ChitLang-<tag>-win64.zip + SHA256SUMS.txt on every * tag.
 ## v2.9.0
 - **Native C++20 Compiler (chitlang.exe v2.9.0 -- Zero Python):** Added chit dev one-command auto-close + compile + chit doctor + windowed OpenMW launch + live log error watchdog.
 - **Standard Library & LuaJIT Fixes:** Added inventory.snatch_from(target) (telekinetic loot extraction with Sneak/crouch detection & StartAIPackage Combat hostility), world.vfx(mesh, pos), local 'Hit' event dispatch in combat.apply_damage, LuaJIT userdata-safe ui / math stdlib shadowing, and dual key.code + key.symbol keybindings.
