@@ -39,7 +39,7 @@ def heal_lua_imports(mod_dir: Path) -> int:
 def heal_cpp_project(repo_dir: Path) -> dict:
     src_dir = repo_dir / "src"
     if not src_dir.is_dir(): return {"ok": True, "patched": 0, "errors": []}
-    cpp_files = [p for p in src_dir.glob("*.cpp") if p.name not in ("OpenMW_PhysicsEngine.cpp", "OpenMW_MemoryLab.cpp", "OpenMW_Overlay.cpp")]
+    cpp_files = [p for p in src_dir.glob("*.cpp") if p.name != "OpenMW_EngineHooks.cpp"] + list((repo_dir / "examples").glob("*.cpp"))
     gpp = shutil.which("x86_64-w64-mingw32-g++")
     if not gpp: return {"ok": True, "patched": 0, "errors": ["x86_64-w64-mingw32-g++ not on PATH"]}
     snapshots = {p: p.read_bytes() for p in cpp_files}
@@ -47,7 +47,7 @@ def heal_cpp_project(repo_dir: Path) -> dict:
     for _pass in range(2):
         errs = []
         for cf in cpp_files:
-            proc = subprocess.run([gpp, "-fsyntax-only", "-std=c++20", "-Wall", "-Wextra", "-Werror", f"-I{src_dir}", str(cf)], capture_output=True, text=True)
+            proc = subprocess.run([gpp, "-fsyntax-only", "-std=c++20", "-Wall", "-Wextra", "-Werror", f"-I{src_dir}", f"-I{repo_dir / 'third_party/minhook/include'}", str(cf)], capture_output=True, text=True)
             if proc.returncode == 0: continue
             out = proc.stdout + "\n" + proc.stderr
             lines = cf.read_text(encoding="utf-8", errors="replace").splitlines()
