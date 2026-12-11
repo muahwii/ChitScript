@@ -119,41 +119,41 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
         {"native", {
             {},
             "local native = {\n"
-            "    fps = function() return (type(_OpenMWNative_GetFps) == 'function') and _OpenMWNative_GetFps() or ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 0) end,\n"
-            "    frame_ms = function() return (type(_OpenMWNative_GetFrameMs) == 'function') and _OpenMWNative_GetFrameMs() or (1000.0 / math.max(1.0, ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 60.0))) end,\n"
+            "    fps = function() return (type((_G.csse and _G.csse.getFps)) == 'function') and (_G.csse and _G.csse.getFps)() or ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 0) end,\n"
+            "    frame_ms = function() return (type((_G.csse and _G.csse.getFrameMs)) == 'function') and (_G.csse and _G.csse.getFrameMs)() or (1000.0 / math.max(1.0, ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 60.0))) end,\n"
             "    lua_calls = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local c = _OpenMWNative_GetLuaStats(); return c or 0 end; return 0 end,\n"
             "    lua_mem_kb = function() return (type(_OpenMWNative_GetLuaMemKB) == 'function') and _OpenMWNative_GetLuaMemKB() or math.floor(collectgarbage('count')) end,\n"
             "    gc_step = function(s) if type(_OpenMWNative_GcStep) == 'function' then return _OpenMWNative_GcStep(tonumber(s) or 2) end; return collectgarbage('step', tonumber(s) or 2) and 1 or 0 end,\n    alloc_delta_kb = function() return (type(_OpenMWNative_GetAllocDeltaKB) == 'function') and _OpenMWNative_GetAllocDeltaKB() or 0 end,\n    bench_start = function() return (type(_OpenMWNative_BenchStart) == 'function') and _OpenMWNative_BenchStart() or 0 end,\n    bench_end = function() return (type(_OpenMWNative_BenchEnd) == 'function') and _OpenMWNative_BenchEnd() or 0 end,\n    set_borderless = function(en) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand('SetBorderless', en and '1' or '0') end end,\n"
             "    lua_states = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local _, s = _OpenMWNative_GetLuaStats(); return s or 0 end; return 0 end,\n"
             "    cap_fps = function(n) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand('SetTargetFps', tostring(math.floor(tonumber(n) or 0))) end end,\n"
             "    send = function(ch, p) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand(tostring(ch), tostring(p or '')) end end,\n"
-            "    ping = function(m) return (type(_OpenMWNative_Ping) == 'function') and _OpenMWNative_Ping(tostring(m or 'ping')) or '' end,\n"
+            "    ping = function(m) return (type((_G.csse and _G.csse.ping)) == 'function') and (_G.csse and _G.csse.ping)(tostring(m or 'ping')) or '' end,\n"
             "    rumble = function(i, s) if I.OpenMWNative and I.OpenMWNative.rumble then I.OpenMWNative.rumble(i, s) end end,\n"
             "    hitstop = function(ms) if I.OpenMWNative and I.OpenMWNative.hitstop then I.OpenMWNative.hitstop(ms) end end,\n"
             "    banner = function(t, s) if I.OpenMWNative and I.OpenMWNative.showOverlayBanner then I.OpenMWNative.showOverlayBanner(tostring(t), s or 2.5) end end,\n"
-            "    sdk_version = function() return (type(_OpenMWNative_GetVersion) == 'function') and _OpenMWNative_GetVersion() or 0 end,\n"
-            "    call = function(fn, arg) return (type(_OpenMWNative_Call) == 'function') and _OpenMWNative_Call(tostring(fn), tostring(arg or '')) or '' end,\n"
-            "    resolve = function(sym, pat) return (type(_OpenMWNative_Resolve) == 'function') and _OpenMWNative_Resolve(tostring(sym), tostring(pat)) or '0x0' end,\n"
-            "    cosave_write = function(slot, fourcc, data) return (type(_OpenMWNative_WriteCoSave) == 'function') and (_OpenMWNative_WriteCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT'), tostring(data or '')) == 1) or false end,\n"
-            "    cosave_read = function(slot, fourcc) return (type(_OpenMWNative_ReadCoSave) == 'function') and _OpenMWNative_ReadCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT')) or '' end,\n"
-            "    is_key_down = function(vk) return (type(_OpenMWNative_IsKeyDown) == 'function') and (_OpenMWNative_IsKeyDown(tonumber(vk) or 0) == true) or false end,\n"
-            "    consume_key = function(vk, en) return (type(_OpenMWNative_ConsumeKey) == 'function') and (_OpenMWNative_ConsumeKey(tonumber(vk) or 0, en ~= false) == true) or false end,\n"
+            "    sdk_version = function() return (type((_G.csse and _G.csse.getVersion)) == 'function') and (_G.csse and _G.csse.getVersion)() or 0 end,\n"
+            "    call = function(fn, arg) return (type((_G.csse and _G.csse.call)) == 'function') and (_G.csse and _G.csse.call)(tostring(fn), tostring(arg or '')) or '' end,\n"
+            "    resolve = function(sym, pat) return (type((_G.csse and _G.csse.resolve)) == 'function') and (_G.csse and _G.csse.resolve)(tostring(sym), tostring(pat)) or '0x0' end,\n"
+            "    cosave_write = function(slot, fourcc, data) return (type((_G.csse and _G.csse.writeCoSave)) == 'function') and ((_G.csse and _G.csse.writeCoSave)(tostring(slot or 'default'), tostring(fourcc or 'CHIT'), tostring(data or '')) == 1) or false end,\n"
+            "    cosave_read = function(slot, fourcc) return (type((_G.csse and _G.csse.readCoSave)) == 'function') and (_G.csse and _G.csse.readCoSave)(tostring(slot or 'default'), tostring(fourcc or 'CHIT')) or '' end,\n"
+            "    is_key_down = function(vk) return (type((_G.csse and _G.csse.isKeyDown)) == 'function') and ((_G.csse and _G.csse.isKeyDown)(tonumber(vk) or 0) == true) or false end,\n"
+            "    consume_key = function(vk, en) return (type((_G.csse and _G.csse.consumeKey)) == 'function') and ((_G.csse and _G.csse.consumeKey)(tonumber(vk) or 0, en ~= false) == true) or false end,\n"
             "}\nlocal csse = native",
             {}
         }},
         {"csse", {
             {},
             "local csse = {\n"
-            "    sdk_version = function() return (type(_OpenMWNative_GetVersion) == 'function') and _OpenMWNative_GetVersion() or 0 end,\n"
-            "    call = function(fn, arg) return (type(_OpenMWNative_Call) == 'function') and _OpenMWNative_Call(tostring(fn), tostring(arg or '')) or '' end,\n"
-            "    resolve = function(sym, pat) return (type(_OpenMWNative_Resolve) == 'function') and _OpenMWNative_Resolve(tostring(sym), tostring(pat)) or '0x0' end,\n"
-            "    cosave_write = function(slot, fourcc, data) return (type(_OpenMWNative_WriteCoSave) == 'function') and (_OpenMWNative_WriteCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT'), tostring(data or '')) == 1) or false end,\n"
-            "    cosave_read = function(slot, fourcc) return (type(_OpenMWNative_ReadCoSave) == 'function') and _OpenMWNative_ReadCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT')) or '' end,\n"
-            "    is_key_down = function(vk) return (type(_OpenMWNative_IsKeyDown) == 'function') and (_OpenMWNative_IsKeyDown(tonumber(vk) or 0) == true) or false end,\n"
-            "    consume_key = function(vk, en) return (type(_OpenMWNative_ConsumeKey) == 'function') and (_OpenMWNative_ConsumeKey(tonumber(vk) or 0, en ~= false) == true) or false end,\n"
-            "    fps = function() return (type(_OpenMWNative_GetFps) == 'function') and _OpenMWNative_GetFps() or 0 end,\n"
-            "    frame_ms = function() return (type(_OpenMWNative_GetFrameMs) == 'function') and _OpenMWNative_GetFrameMs() or 0 end,\n"
-            "    ping = function(m) return (type(_OpenMWNative_Ping) == 'function') and _OpenMWNative_Ping(tostring(m or 'ping')) or '' end,\n"
+            "    sdk_version = function() return (type((_G.csse and _G.csse.getVersion)) == 'function') and (_G.csse and _G.csse.getVersion)() or 0 end,\n"
+            "    call = function(fn, arg) return (type((_G.csse and _G.csse.call)) == 'function') and (_G.csse and _G.csse.call)(tostring(fn), tostring(arg or '')) or '' end,\n"
+            "    resolve = function(sym, pat) return (type((_G.csse and _G.csse.resolve)) == 'function') and (_G.csse and _G.csse.resolve)(tostring(sym), tostring(pat)) or '0x0' end,\n"
+            "    cosave_write = function(slot, fourcc, data) return (type((_G.csse and _G.csse.writeCoSave)) == 'function') and ((_G.csse and _G.csse.writeCoSave)(tostring(slot or 'default'), tostring(fourcc or 'CHIT'), tostring(data or '')) == 1) or false end,\n"
+            "    cosave_read = function(slot, fourcc) return (type((_G.csse and _G.csse.readCoSave)) == 'function') and (_G.csse and _G.csse.readCoSave)(tostring(slot or 'default'), tostring(fourcc or 'CHIT')) or '' end,\n"
+            "    is_key_down = function(vk) return (type((_G.csse and _G.csse.isKeyDown)) == 'function') and ((_G.csse and _G.csse.isKeyDown)(tonumber(vk) or 0) == true) or false end,\n"
+            "    consume_key = function(vk, en) return (type((_G.csse and _G.csse.consumeKey)) == 'function') and ((_G.csse and _G.csse.consumeKey)(tonumber(vk) or 0, en ~= false) == true) or false end,\n"
+            "    fps = function() return (type((_G.csse and _G.csse.getFps)) == 'function') and (_G.csse and _G.csse.getFps)() or 0 end,\n"
+            "    frame_ms = function() return (type((_G.csse and _G.csse.getFrameMs)) == 'function') and (_G.csse and _G.csse.getFrameMs)() or 0 end,\n"
+            "    ping = function(m) return (type((_G.csse and _G.csse.ping)) == 'function') and (_G.csse and _G.csse.ping)(tostring(m or 'ping')) or '' end,\n"
             "}",
             {}
         }},
@@ -1300,14 +1300,14 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         }
     }    if (!cppBlocks.empty()) {
         std::string dllSrc = "#include <windows.h>\n#include <cstdint>\n#include <string>\n#include <cstdio>\n#include <cstdlib>\n"
-            "struct OpenMWPluginAPI { uint32_t abi; void(*Log)(const char*, ...); void(*Set)(const char*, const char*); const char*(*Get)(const char*); void(*RegCmd)(const char*, void(*)(const char*)); };\n"
+            "struct OpenMWPluginAPI { uint32_t abi; void(*Log)(const char*, ...); void(*Set)(const char*, const char*); const char*(*Get)(const char*); void(*RegCmd)(const char*, void(*)(const char*, const char*)); };\n"
             "static const OpenMWPluginAPI* g_api = nullptr;\n";
         std::string luaBridge = "local cpp = {\n";
         for (const auto& [fn, args, body] : cppBlocks) {
             dllSrc += "static std::string Impl_" + fn + "(" + args + ") {\n";
             for (const auto& bl : body) dllSrc += "    " + bl + "\n";
             dllSrc += "}\n";
-            dllSrc += "static void Cmd_" + fn + "(const char* raw) {\n    if (!g_api) return;\n    std::string res = Impl_" + fn + "(std::atof(raw ? raw : \"0\"));\n    g_api->Set(\"cpp_" + fn + "\", res.c_str());\n}\n";
+            dllSrc += "static void Cmd_" + fn + "(const char*, const char* raw) {\n    if (!g_api) return;\n    std::string res = Impl_" + fn + "(std::atof(raw ? raw : \"0\"));\n    g_api->Set(\"cpp_" + fn + "\", res.c_str());\n}\n";
             
         }
         luaBridge += "}\n";
@@ -1320,7 +1320,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         for (const auto& plgDir : { fs::path(R"(C:\OpenMW 0.51.0\OpenMW_Plugins)"), fs::path(R"(C:\Morrowind Remastered\mods\OpenMW\OpenMW\OpenMW_Plugins)") }) {
             if (fs::exists(plgDir)) {
                 fs::path outDll = plgDir / (modName + "_Native.dll");
-                std::string cmd = "x86_64-w64-mingw32-g++ -O3 -s -std=c++20 -shared \"" + tmpCpp.string() + "\" -o \"" + outDll.string() + "\"";
+                std::string cmd = "x86_64-w64-mingw32-g++ -O3 -s -std=c++20 -static-libgcc -static-libstdc++ -shared \"" + tmpCpp.string() + "\" -o \"" + outDll.string() + "\"";
                 if (std::system(cmd.c_str()) != 0) throw std::runtime_error("Failed compiling inline cpp_native DLL: " + outDll.string());
             }
         }
@@ -1826,13 +1826,13 @@ int main(int argc, char** argv) {
             fs::path tmpCpp = fs::temp_directory_path() / (modN + "_StandaloneNative.cpp");
             std::string dllCode =
                 "#include <cstdint>\n#include <cstdio>\n"
-                "struct OpenMWPluginAPI { uint32_t abi; void(*Log)(const char*, ...); void(*Set)(const char*, const char*); const char*(*Get)(const char*); void(*RegCmd)(const char*, void(*)(const char*)); };\n"
+                "struct OpenMWPluginAPI { uint32_t abi; void(*Log)(const char*, ...); void(*Set)(const char*, const char*); const char*(*Get)(const char*); void(*RegCmd)(const char*, void(*)(const char*, const char*)); };\n"
                 "extern \"C\" __declspec(dllexport) bool OpenMWPlugin_Init(const OpenMWPluginAPI* api) {\n"
                 "    if (api && api->Log) api->Log(\"[ChitLang C++20] Loaded native plugin %s\", \"" + modN + "\");\n"
                 "    if (api && api->Set) api->Set(\"chit.plugin." + modN + "\", \"active\");\n"
                 "    return true;\n}\n";
             WriteTextFile(tmpCpp, dllCode);
-            std::string cmd = "x86_64-w64-mingw32-g++ -O3 -s -std=c++20 -shared \"" + tmpCpp.string() + "\" -o \"" + outDll.string() + "\"";
+            std::string cmd = "x86_64-w64-mingw32-g++ -O3 -s -std=c++20 -static-libgcc -static-libstdc++ -shared \"" + tmpCpp.string() + "\" -o \"" + outDll.string() + "\"";
             if (std::system(cmd.c_str()) != 0) throw std::runtime_error("Failed compiling native C++20 DLL: " + outDll.string());
             std::puts(("[COMPILE-CPP] Built native C++20 OpenMW DLL -> " + outDll.string()).c_str());
         } else if (a1 == "compile-omwscripts") {
