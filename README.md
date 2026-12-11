@@ -1,4 +1,4 @@
-![ChitLang](https://shields.io) ![Compiler](https://shields.io)
+![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
 
 # ChitScript (v2.8.1) -- OpenMW Modding Suite, Bug Fixer & Live Engine Link
 

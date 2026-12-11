@@ -1,0 +1,9 @@
+<svg xmlns="http://w3.org" width="166" height="20" role="img" aria-label="Language: ChitLang (.chit)">
+  <rect width="70" height="20" rx="3" fill="#24292f"/>
+  <rect x="67" width="99" height="20" rx="3" fill="#7c3aed"/>
+  <rect x="67" width="6" height="20" fill="#7c3aed"/>
+  <g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11">
+    <text x="34" y="14">Language</text>
+    <text x="116" y="14" font-weight="bold">ChitLang (.chit)</text>
+  </g>
+</svg>
