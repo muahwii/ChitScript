@@ -1,4 +1,4 @@
-import os, sys, re, json, time, ctypes, shutil, pathlib, traceback
+﻿import os, sys, re, json, time, ctypes, shutil, pathlib, traceback
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 mutex = kernel32.CreateMutexW(None, True, "Local\\OpenMW_PySelfHeal_Singleton")
@@ -45,16 +45,6 @@ def check_single_file(file_path):
         if raw.startswith(b"\xef\xbb\xbf"):
             p.write_bytes(raw[3:])
             fixes.append(f"[PREDICTIVE] Stripped latent UTF-8 BOM in {p.name}")
-    if p.suffix.lower() == ".lua":
-        txt = p.read_text(encoding="utf-8", errors="ignore")
-        patched = re.sub(
-            r"(?m)^(\s*)(local\s+pos\s*=\s*)(target|actor)\.position\b",
-            r"\1if not \3 or not \3:isValid() then return end\n\1\2\3.position",
-            txt
-        )
-        if patched != txt:
-            p.write_text(patched, encoding="utf-8", newline="\n")
-            fixes.append(f"[PREDICTIVE] Injected nil/isValid guard in {p.name}")
     return fixes
 
 def get_cached_logs():
@@ -215,3 +205,4 @@ while True:
         log_daemon_error("Unexpected monitoring loop failure")
 
     time.sleep(3)
+
