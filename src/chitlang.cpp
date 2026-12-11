@@ -131,6 +131,11 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    rumble = function(i, s) if I.OpenMWNative and I.OpenMWNative.rumble then I.OpenMWNative.rumble(i, s) end end,\n"
             "    hitstop = function(ms) if I.OpenMWNative and I.OpenMWNative.hitstop then I.OpenMWNative.hitstop(ms) end end,\n"
             "    banner = function(t, s) if I.OpenMWNative and I.OpenMWNative.showOverlayBanner then I.OpenMWNative.showOverlayBanner(tostring(t), s or 2.5) end end,\n"
+            "    sdk_version = function() return (type(_OpenMWNative_GetVersion) == 'function') and _OpenMWNative_GetVersion() or 0 end,\n"
+            "    call = function(fn, arg) return (type(_OpenMWNative_Call) == 'function') and _OpenMWNative_Call(tostring(fn), tostring(arg or '')) or '' end,\n"
+            "    resolve = function(sym, pat) return (type(_OpenMWNative_Resolve) == 'function') and _OpenMWNative_Resolve(tostring(sym), tostring(pat)) or '0x0' end,\n"
+            "    cosave_write = function(slot, fourcc, data) return (type(_OpenMWNative_WriteCoSave) == 'function') and (_OpenMWNative_WriteCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT'), tostring(data or '')) == 1) or false end,\n"
+            "    cosave_read = function(slot, fourcc) return (type(_OpenMWNative_ReadCoSave) == 'function') and _OpenMWNative_ReadCoSave(tostring(slot or 'default'), tostring(fourcc or 'CHIT')) or '' end,\n"
             "}",
             {}
         }},
@@ -1285,7 +1290,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             for (const auto& bl : body) dllSrc += "    " + bl + "\n";
             dllSrc += "}\n";
             dllSrc += "static void Cmd_" + fn + "(const char* raw) {\n    if (!g_api) return;\n    std::string res = Impl_" + fn + "(std::atof(raw ? raw : \"0\"));\n    g_api->Set(\"cpp_" + fn + "\", res.c_str());\n}\n";
-            luaBridge += "    " + fn + " = function(v) if I.OpenMWNative and I.OpenMWNative.sendPluginCommand then I.OpenMWNative.sendPluginCommand(\"CPP_" + fn + "\", tostring(v or 0)) end; return (I.OpenMWNative and I.OpenMWNative.getPluginValue) and I.OpenMWNative.getPluginValue(\"cpp_" + fn + "\") or \"\" end,\n";
+            
         }
         luaBridge += "}\n";
         topLocals.insert(topLocals.begin(), luaBridge);

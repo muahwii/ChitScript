@@ -1,0 +1,9 @@
+mod "031_CsseCoSavePersistence" version "1.0.0"
+import math, entity, world, native, ui
+
+on save:
+    native.cosave_write("slot_auto", "CHIT", "{player.cell}:{player.health:.0f}")
+    log "Wrote CSSE binary co-save record CHIT"
+
+on load:
+    toast "CSSE Co-Save", "Loaded: {native.cosave_read('slot_auto', 'CHIT')}"

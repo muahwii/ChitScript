@@ -1,0 +1,5 @@
+mod "035_CsseTelemetryBench" version "1.0.0"
+import math, native, ui
+
+on key("F10"):
+    toast "CSSE Telemetry", "FPS={native.fps():.1f} | Frame={native.frame_ms():.2f}ms | LuaCalls={native.lua_calls()}"

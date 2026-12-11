@@ -1,0 +1,5 @@
+mod "034_CsseNativeCallRouter" version "1.0.0"
+import math, entity, native, ui
+
+on key("F9"):
+    toast "CSSE Native Call", "Result: {native.call('CPP_KineticCurve', '24.0')}"

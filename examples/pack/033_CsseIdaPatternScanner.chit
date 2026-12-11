@@ -1,0 +1,5 @@
+mod "033_CsseIdaPatternScanner" version "1.0.0"
+import math, native, ui
+
+on init:
+    log "CSSE SDK v{native.sdk_version()} resolved LuaPcall={native.resolve('lua_pcall', '48 89 5C 24 ? 57 48 83 EC 20')}"

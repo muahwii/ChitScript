@@ -1,0 +1,8 @@
+mod "032_CsseSynchronousCppBridge" version "1.0.0"
+import math, entity, combat, native, ui
+
+cpp_native KineticCurve(double speed):
+    return std::to_string(speed * 1.42 + 12.5);
+
+on key("F8"):
+    toast "CSSE C-VM", "SDK v{native.sdk_version()} | Curve={cpp.KineticCurve(18.0)}"
