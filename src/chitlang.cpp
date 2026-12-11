@@ -42,6 +42,13 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    has_item = function(a, id) return (a and a:isValid()) and types.Actor.inventory(a):countOf(tostring(id)) > 0 end,\n"
             "    teleport = function(a, cell, pos) if a and a:isValid() then core.sendGlobalEvent('_ChitStdTeleport', { target = a, cell = tostring(cell or ''), pos = pos }) end end,\n"
             "    set_scale = function(a, s) if a and a:isValid() then core.sendGlobalEvent('_ChitStdScale', { target = a, scale = tonumber(s) or 1.0 }) end end,\n    distance = function(a, b) return (a and b and a:isValid() and b:isValid()) and (a.position - b.position):length() or 99999.0 end,\n    is_npc = function(a) return a ~= nil and a:isValid() and types.NPC.objectIsInstance(a) end,\n    is_creature = function(a) return a ~= nil and a:isValid() and types.Creature.objectIsInstance(a) end,\n    name = function(a) return (a and a:isValid() and a.type and a.type.record and a.type.record(a) and a.type.record(a).name) or (a and a.recordId or '') end,\n"
+            "    set_stat = function(a, st, v) if not a or not a:isValid() then return end; local s = types.Actor.stats.dynamic[tostring(st or 'health')]; if s then s(a).current = tonumber(v) or 0 end end,\n"
+            "    add_spell = function(a, id) if a and a:isValid() and types.Actor.spells then pcall(function() types.Actor.spells(a):add(tostring(id)) end) end end,\n"
+            "    remove_spell = function(a, id) if a and a:isValid() and types.Actor.spells then pcall(function() types.Actor.spells(a):remove(tostring(id)) end) end end,\n"
+            "    has_spell = function(a, id) if not a or not a:isValid() or not types.Actor.spells then return false end; local ok, r = pcall(function() return types.Actor.spells(a)[tostring(id)] ~= nil end); return ok and r or false end,\n"
+            "    set_ai_follow = function(npc, t) if npc and npc:isValid() then npc:sendEvent('StartAIPackage', { type = 'Follow', target = t or self.object, cancelOther = true }) end end,\n"
+            "    set_ai_combat = function(npc, t) if npc and npc:isValid() then npc:sendEvent('StartAIPackage', { type = 'Combat', target = t or self.object, cancelOther = true }) end end,\n"
+            "    is_hostile = function(a) return a ~= nil and a:isValid() and types.Actor.getStance and types.Actor.getStance(a) == types.Actor.STANCE.Weapon end,\n"
             "}",
             {
                 {"_ChitStdTeleport", "            if data and data.target and data.target:isValid() then data.target:teleport(data.cell or '', data.pos) end"},
@@ -76,10 +83,18 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    end,\n"
             "    spawn_at = function(id, pos) core.sendGlobalEvent('_ChitStdSpawn', { recordId = tostring(id), pos = pos or self.position, cell = (self.cell and self.cell.name) or '' }) end,\n"
             "    vfx = function(mesh, pos) core.sendGlobalEvent('_ChitStdVfx', { mesh = tostring(mesh), pos = pos or self.position }) end,\n    weather = function() return (core.weather and core.weather.getCurrent and self.cell) and tostring(core.weather.getCurrent(self.cell)) or 'clear' end,\n"
+            "    ray_forward = function(d) local cp = camera.getPosition(); local cd = camera.viewportToWorldVector(util.vector2(0.5, 0.5)); local r = nearby.castRenderingRay(cp, cp + cd * (tonumber(d) or 600), { ignore = self.object }); local act = (r and r.hit and r.hitObject and types.Actor.objectIsInstance(r.hitObject)) and r.hitObject or nil; return { hit = (r and r.hit) == true, pos = (r and r.hitPos) or self.position, actor = act, normal = (r and r.hitNormal) or util.vector3(0,0,1) } end,\n"
+            "    ground_z = function(pos) local p = pos or self.position; local r = nearby.castRay(p + util.vector3(0,0,200), p - util.vector3(0,0,1000), { ignore = self.object }); return (r and r.hit and r.hitPos) and r.hitPos.z or p.z end,\n"
+            "    set_time_scale = function(sc) core.sendGlobalEvent('_ChitStdTimeScale', { scale = tonumber(sc) or 1.0 }) end,\n"
+            "    advance_time = function(hrs) core.sendGlobalEvent('_ChitStdAdvanceTime', { hours = tonumber(hrs) or 1.0 }) end,\n"
             "}",
             {
                 {"_ChitStdVfx", "            if data and data.mesh and data.pos and world.vfx and world.vfx.spawn then world.vfx.spawn(data.mesh, data.pos) end"},
-                {"_ChitStdSpawn", "            if data and data.recordId then local o = world.createObject(data.recordId, 1); if o and o:isValid() then o:teleport(data.cell or '', data.pos) end end"}
+                {"_ChitStdSpawn", "            if data and data.recordId then local o = world.createObject(data.recordId, 1); if o and o:isValid() then o:teleport(data.cell or '', data.pos) end end"},
+                {"_ChitStdGive", "            if data and data.target and data.target:isValid() and data.recordId then local o = world.createObject(data.recordId, math.max(1, tonumber(data.count) or 1)); if o and o:isValid() then o:moveInto(types.Actor.inventory(data.target)) end end"},
+                {"_ChitStdDisarm", "            if data and data.target and data.target:isValid() and data.target.cell then local w = types.Actor.getEquipment(data.target, types.Actor.EQUIPMENT_SLOT.CarriedRight); if w and w:isValid() then w:teleport(data.target.cell.name, data.target.position) end end"},
+                {"_ChitStdTimeScale", "            if data and world.setSimulationTimeScale then world.setSimulationTimeScale(tonumber(data.scale) or 1.0) end"},
+                {"_ChitStdAdvanceTime", "            if data and world.advanceTime then world.advanceTime((tonumber(data.hours) or 1.0) * 3600.0) end"}
             }
         }},
         {"native", {
@@ -89,7 +104,7 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    frame_ms = function() return (type(_OpenMWNative_GetFrameMs) == 'function') and _OpenMWNative_GetFrameMs() or (1000.0 / math.max(1.0, ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 60.0))) end,\n"
             "    lua_calls = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local c = _OpenMWNative_GetLuaStats(); return c or 0 end; return 0 end,\n"
             "    lua_mem_kb = function() return (type(_OpenMWNative_GetLuaMemKB) == 'function') and _OpenMWNative_GetLuaMemKB() or math.floor(collectgarbage('count')) end,\n"
-            "    gc_step = function(s) if type(_OpenMWNative_GcStep) == 'function' then return _OpenMWNative_GcStep(tonumber(s) or 2) end; return collectgarbage('step', tonumber(s) or 2) and 1 or 0 end,\n"
+            "    gc_step = function(s) if type(_OpenMWNative_GcStep) == 'function' then return _OpenMWNative_GcStep(tonumber(s) or 2) end; return collectgarbage('step', tonumber(s) or 2) and 1 or 0 end,\n    alloc_delta_kb = function() return (type(_OpenMWNative_GetAllocDeltaKB) == 'function') and _OpenMWNative_GetAllocDeltaKB() or 0 end,\n    bench_start = function() return (type(_OpenMWNative_BenchStart) == 'function') and _OpenMWNative_BenchStart() or 0 end,\n    bench_end = function() return (type(_OpenMWNative_BenchEnd) == 'function') and _OpenMWNative_BenchEnd() or 0 end,\n    set_borderless = function(en) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand('SetBorderless', en and '1' or '0') end end,\n"
             "    lua_states = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local _, s = _OpenMWNative_GetLuaStats(); return s or 0 end; return 0 end,\n"
             "    cap_fps = function(n) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand('SetTargetFps', tostring(math.floor(tonumber(n) or 0))) end end,\n"
             "    send = function(ch, p) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand(tostring(ch), tostring(p or '')) end end,\n"
@@ -130,6 +145,7 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "        _chitWidgets[k] = _std_ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 44), size = util.vector2(w or 160, h or 10) }, content = _std_ui.content({ { type = _std_ui.TYPE.Image, props = { resource = _std_ui.texture({ path = 'white' }), size = util.vector2(w or 160, h or 10), color = util.color.rgba(0.08, 0.10, 0.14, 0.85) } }, { type = _std_ui.TYPE.Image, props = { resource = _std_ui.texture({ path = 'white' }), size = util.vector2(fw, h or 10), color = util.color.rgba(0.25, 0.78, 1.0, 0.95) } } }) })\n"
             "    end,\n"
             "    clear = function(id) local k = tostring(id); if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end); _chitWidgets[k] = nil end end,\n"
+            "    toast = function(title, body, sec) if I.OpenMWNative and I.OpenMWNative.showOverlayBanner then I.OpenMWNative.showOverlayBanner(tostring(title) .. ': ' .. tostring(body or ''), tonumber(sec) or 2.5) elseif _std_ui and _std_ui.showMessage then _std_ui.showMessage(tostring(title) .. ' - ' .. tostring(body or '')) end end,\n"
             "}",
             {}
         }},
@@ -137,8 +153,16 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             {},
             "local inventory = {\n"
             "    count = function(id) return types.Actor.inventory(self):countOf(tostring(id)) end,\n"
+            "    add = function(id, cnt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = tostring(id), count = tonumber(cnt) or 1 }) end,\n"
+            "    equip = function(id) local it = types.Actor.inventory(self):find(tostring(id)); if it and it:isValid() then local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedRight] = it; types.Actor.setEquipment(self, eq) end end,\n"
+            "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
+            "    add_gold = function(amt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'gold_001', count = tonumber(amt) or 1 }) end,\n"
             "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
             "    has = function(id) return types.Actor.inventory(self):countOf(tostring(id)) > 0 end,\n    count = function(id) return types.Actor.inventory(self):countOf(tostring(id)) end,\n"
+            "    add = function(id, cnt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = tostring(id), count = tonumber(cnt) or 1 }) end,\n"
+            "    equip = function(id) local it = types.Actor.inventory(self):find(tostring(id)); if it and it:isValid() then local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedRight] = it; types.Actor.setEquipment(self, eq) end end,\n"
+            "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
+            "    add_gold = function(amt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'gold_001', count = tonumber(amt) or 1 }) end,\n"
             "    remove = function(id, n) core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = tonumber(n) or 1 }) end,\n"
             "    snatch_from = function(t) if t and t:isValid() then core.sendGlobalEvent('_ChitTeleSnatch', { thief = self.object, target = t }) end end,\n"
             "}",
@@ -181,6 +205,31 @@ static std::string ExpandPlayerTerms(std::string s) {
 static std::string TranspileFString(const std::string& tmpl);
 static std::string TranspileExpr(std::string e) {
     e = ExpandPlayerTerms(e);
+    e = Trim(e);
+    std::smatch tm;
+    if (std::regex_match(e, tm, std::regex(R"RX(^(.+?)\s+if\s+(.+?)\s+else\s+(.+)$)RX"))) {
+        return "((" + TranspileExpr(tm[2].str()) + ") and (" + TranspileExpr(tm[1].str()) + ") or (" + TranspileExpr(tm[3].str()) + "))";
+    }
+    size_t qq = e.find("??");
+    if (qq != std::string::npos) {
+        std::string lhs = TranspileExpr(e.substr(0, qq));
+        std::string rhs = TranspileExpr(e.substr(qq + 2));
+        return "(function() local _v = (" + lhs + "); if _v ~= nil then return _v end; return (" + rhs + ") end)()";
+    }
+    if (e.find("?.") != std::string::npos) {
+        std::string safe = std::regex_replace(e, std::regex(R"RX(\?\.)RX"), ".");
+        return "(function() local _ok, _r = pcall(function() return " + safe + " end); return _ok and _r or nil end)()";
+    }
+    if (std::regex_match(e, tm, std::regex(R"RX(^([A-Za-z_][\w\.]*)\[([^:\]]*):([^\]]*)\]$)RX"))) {
+        std::string arr = tm[1].str();
+        std::string s1 = Trim(tm[2].str()).empty() ? "1" : TranspileExpr(tm[2].str());
+        std::string s2 = Trim(tm[3].str()).empty() ? ("#" + arr) : TranspileExpr(tm[3].str());
+        return "(function() local _s = {}; for _i = (" + s1 + "), (" + s2 + ") do _s[#_s+1] = " + arr + "[_i] end; return _s end)()";
+    }
+    if (e.size() >= 2 && e.front() == '{' && e.back() == '}' && e.find(':') != std::string::npos) {
+        std::string inner = std::regex_replace(e.substr(1, e.size() - 2), std::regex(R"RX(\b([A-Za-z_]\w*)\s*:)RX"), "$1 =");
+        return "{ " + inner + " }";
+    }
     e = Trim(e);
     std::string outStr;
     size_t qPos = 0;
@@ -244,7 +293,15 @@ static std::string TranspileFString(const std::string& tmpl) {
         size_t r = tmpl.find('}', l + 1);
         if (r == std::string::npos) break;
         if (!res.empty()) res += " .. ";
-        res += "tostring(" + TranspileExpr(tmpl.substr(l + 1, r - l - 1)) + ")";
+        std::string innerF = tmpl.substr(l + 1, r - l - 1);
+        size_t fcol = innerF.find(':');
+        if (fcol != std::string::npos) {
+            std::string fexpr = TranspileExpr(innerF.substr(0, fcol));
+            std::string fspec = Trim(innerF.substr(fcol + 1));
+            res += "string.format(\"%" + fspec + "\", " + fexpr + ")";
+        } else {
+            res += "tostring(" + TranspileExpr(innerF) + ")";
+        }
         pos = r + 1;
     }
     return res.empty() ? "\"\"" : res;
@@ -272,7 +329,12 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
                     std::string pat = Trim(cs.substr(5, cs.size() - 6));
                     if (pat == "_") out.push_back(luaInd + "else");
                     else {
-                        out.push_back(luaInd + (firstCase ? "if " : "elseif ") + mv + " == " + TranspileExpr(pat) + " then");
+                        std::stringstream pss(pat); std::string pitem, condStr;
+                        while (std::getline(pss, pitem, ',')) {
+                            pitem = Trim(pitem);
+                            if (!pitem.empty()) condStr += (condStr.empty() ? "" : " or ") + mv + " == " + TranspileExpr(pitem);
+                        }
+                        out.push_back(luaInd + (firstCase ? "if " : "elseif ") + condStr + " then");
                         firstCase = false;
                     }
                     auto cb = CompileStmts(items, idx, cind + 1, luaInd + "    ", usesRay, stateVars);
@@ -282,6 +344,27 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
                 }
             }
             out.push_back(luaInd + "end");
+        } else if (s == "once:") {
+            static int onceSeq = 0;
+            std::string ov = "_G._chitOnce_" + std::to_string(onceSeq++);
+            out.push_back(luaInd + "if not " + ov + " then");
+            out.push_back(luaInd + "    " + ov + " = true");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^cooldown\s+([0-9.]+)s:$)RX"))) {
+            static int cdSeq = 0;
+            std::string cv = "_G._chitCd_" + std::to_string(cdSeq++);
+            out.push_back(luaInd + "if (core.getRealTime() - (" + cv + " or -9999)) >= " + m[1].str() + " then");
+            out.push_back(luaInd + "    " + cv + " = core.getRealTime()");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^after\s+([0-9.]+)s:$)RX"))) {
+            out.push_back(luaInd + "require('openmw.async').newUnsavableSimulationTimer(" + m[1].str() + ", function()");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end)");
         } else if (s.rfind("unless ", 0) == 0 && s.back() == ':') {
             out.push_back(luaInd + "if not (" + TranspileExpr(s.substr(7, s.size() - 8)) + ") then");
             auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
@@ -506,9 +589,21 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         } else if (std::regex_match(s, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\)(?:\s*->\s*[A-Za-z_][\w\[\]]*)?:$)RX"))) {
             std::string fn = m[1].str(), fa = m[2].str();
             auto fb = CompileStmts(items, i, ind + 1, "    ", usesRay, stateVars);
-            std::string cleanFa; std::stringstream fass(fa); std::string ftok;
-            while (std::getline(fass, ftok, ',')) { size_t c = ftok.find(':'); if (c != std::string::npos) ftok = ftok.substr(0, c); ftok = Trim(ftok); if (!ftok.empty()) cleanFa += (cleanFa.empty() ? "" : ", ") + ftok; }
+            std::string cleanFa; std::vector<std::string> defDefaults; std::stringstream fass(fa); std::string ftok;
+            while (std::getline(fass, ftok, ',')) {
+                size_t eq = ftok.find('=');
+                std::string defVal;
+                if (eq != std::string::npos) { defVal = Trim(ftok.substr(eq + 1)); ftok = ftok.substr(0, eq); }
+                size_t c = ftok.find(':');
+                if (c != std::string::npos) ftok = ftok.substr(0, c);
+                ftok = Trim(ftok);
+                if (!ftok.empty()) {
+                    cleanFa += (cleanFa.empty() ? "" : ", ") + ftok;
+                    if (!defVal.empty()) defDefaults.push_back("    if " + ftok + " == nil then " + ftok + " = " + TranspileExpr(defVal) + " end");
+                }
+            }
             funcLines.push_back("local function " + fn + "(" + cleanFa + ")");
+            funcLines.insert(funcLines.end(), defDefaults.begin(), defDefaults.end());
             funcLines.insert(funcLines.end(), fb.begin(), fb.end());
             funcLines.push_back("end");
         } else if (std::regex_match(s, m, std::regex(R"RX(^every\s+([0-9.]+)s:$)RX"))) {
@@ -766,7 +861,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.16\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.18\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";

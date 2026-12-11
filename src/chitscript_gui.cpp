@@ -31,6 +31,10 @@ namespace fs = std::filesystem;
 #define IDC_BTN_RELOAD  1016
 #define IDC_LUA_INJECT  1017
 #define IDC_BTN_INJECT  1018
+#define IDC_BTN_PACK    1019
+#define IDC_CFG_EDIT    1020
+#define IDC_OMWLOG_EDIT 1021
+#define IDC_STATUS_BAR  1022
 
 static HWND g_hWnd = nullptr, g_hTab = nullptr, g_hPath = nullptr, g_hCode = nullptr, g_hLog = nullptr;
 static HWND g_hBtnNew = nullptr, g_hBtnOpen = nullptr, g_hBtnSave = nullptr;
@@ -38,6 +42,11 @@ static HWND g_hBtnFmt = nullptr, g_hBtnLint = nullptr, g_hBtnAudit = nullptr, g_
 static HWND g_hBtnBuild = nullptr, g_hBtnDev = nullptr, g_hBtnDoctor = nullptr;
 static HWND g_hLive = nullptr, g_hBtnReload = nullptr, g_hLuaInj = nullptr, g_hBtnInj = nullptr;
 static int g_activeTab = 0;
+static HWND g_hBtnPack = nullptr, g_hCfg = nullptr, g_hOmwLog = nullptr, g_hStatus = nullptr;
+static WNDPROC g_origCodeProc = nullptr;
+static UINT g_findMsg = 0;
+static FINDREPLACEA g_fr{};
+static char g_findBuf[128]{};
 static HFONT g_hUiFont = nullptr, g_hCodeFont = nullptr;
 static HBRUSH g_hBgBrush = nullptr, g_hEditBrush = nullptr;
 static bool g_isHighlighting = false;
@@ -256,6 +265,89 @@ static void SendOpenMWPluginCmd(const std::string& cmd) {
     CloseHandle(hMap);
 }
 
+static std::string ReadOpenMWCfgSummary() {
+    fs::path cfg = R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)";
+    if (!fs::exists(cfg)) return "[INFO] openmw.cfg not found at C:\\Morrowind Remastered\\profiles\\DEv\\openmw.cfg";
+    std::ifstream f(cfg);
+    std::string line, out = "[ACTIVE PROFILE] " + cfg.string() + "\r\n==================================================================\r\n";
+    int nData = 0, nContent = 0;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.rfind("data=", 0) == 0) { nData++; out += "[DATA]    " + line.substr(5) + "\r\n"; }
+        else if (line.rfind("content=", 0) == 0) { nContent++; out += "[CONTENT] " + line.substr(8) + "\r\n"; }
+    }
+    return "Data Paths: " + std::to_string(nData) + " | Active Content Plugins: " + std::to_string(nContent) + "\r\n" + out;
+}
+
+static std::string ReadOpenMWLogErrors() {
+    char* up = nullptr; size_t len = 0;
+    _dupenv_s(&up, &len, "USERPROFILE");
+    fs::path logP = fs::path(up ? up : "C:\\Users\\s9045") / "OneDrive\\Documents\\My Games\\OpenMW\\openmw.log";
+    if (up) free(up);
+    if (!fs::exists(logP)) return "[INFO] openmw.log not found at " + logP.string();
+    std::ifstream f(logP);
+    std::string line, errs;
+    int errCount = 0;
+    while (std::getline(f, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.find(" E]") != std::string::npos || line.find("Lua error") != std::string::npos || line.find("Warning:") != std::string::npos) {
+            errCount++;
+            errs += line + "\r\n";
+        }
+    }
+    if (errs.empty()) errs = "[CLEAN] 0 errors or warnings in latest openmw.log!\r\n";
+    return "[OPENMW.LOG] " + logP.string() + " | Errors/Warnings: " + std::to_string(errCount) + "\r\n==================================================================\r\n" + errs;
+}
+
+static void UpdateCursorStatus() {
+    if (!g_hCode || !g_hStatus) return;
+    CHARRANGE cr{};
+    SendMessageA(g_hCode, EM_EXGETSEL, 0, (LPARAM)&cr);
+    LRESULT ln = SendMessageA(g_hCode, EM_EXLINEFROMCHAR, 0, (LPARAM)cr.cpMin);
+    LRESULT lineStart = SendMessageA(g_hCode, EM_LINEINDEX, (WPARAM)ln, 0);
+    std::string st = "  Ln " + std::to_string((long)ln + 1) + ", Col " + std::to_string((long)(cr.cpMin - lineStart) + 1) + "   |   ChitLang v2.17.0 (Pure C++20)   |   Ctrl+S Save | Ctrl+F Find | Ctrl+L Lint | F5 Build & Launch";
+    SetWindowTextA(g_hStatus, st.c_str());
+}
+
+static LRESULT CALLBACK CodeEditSubProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+    if (msg == WM_CHAR && wParam == '\t') {
+        SendMessageA(hWnd, EM_REPLACESEL, TRUE, (LPARAM)"    ");
+        UpdateCursorStatus();
+        return 0;
+    }
+    if (msg == WM_CHAR && wParam == '\r') {
+        CHARRANGE cr{};
+        SendMessageA(hWnd, EM_EXGETSEL, 0, (LPARAM)&cr);
+        LRESULT ln = SendMessageA(hWnd, EM_EXLINEFROMCHAR, 0, (LPARAM)cr.cpMin);
+        char lineBuf[512]{};
+        *(WORD*)lineBuf = sizeof(lineBuf) - 1;
+        LRESULT len = SendMessageA(hWnd, EM_GETLINE, (WPARAM)ln, (LPARAM)lineBuf);
+        lineBuf[len] = '\0';
+        std::string cur(lineBuf);
+        std::string indent = "\r\n";
+        for (char c : cur) { if (c == ' ') indent += ' '; else break; }
+        while (!cur.empty() && (cur.back() == ' ' || cur.back() == '\r' || cur.back() == '\n')) cur.pop_back();
+        if (!cur.empty() && cur.back() == ':') indent += "    ";
+        SendMessageA(hWnd, EM_REPLACESEL, TRUE, (LPARAM)indent.c_str());
+        UpdateCursorStatus();
+        return 0;
+    }
+    LRESULT r = CallWindowProcA(g_origCodeProc, hWnd, msg, wParam, lParam);
+    if (msg == WM_KEYUP || msg == WM_LBUTTONUP) UpdateCursorStatus();
+    return r;
+}
+
+static void OpenFindDialog() {
+    if (!g_findMsg) g_findMsg = RegisterWindowMessageA(FINDMSGSTRINGA);
+    ZeroMemory(&g_fr, sizeof(g_fr));
+    g_fr.lStructSize = sizeof(g_fr);
+    g_fr.hwndOwner = g_hWnd;
+    g_fr.lpstrFindWhat = g_findBuf;
+    g_fr.wFindWhatLen = sizeof(g_findBuf);
+    g_fr.Flags = FR_DOWN;
+    FindTextA(&g_fr);
+}
+
 static void LayoutControls(int w, int h) {
     MoveWindow(g_hTab, 8, 6, w - 16, 28, TRUE);
     int top = 42;
@@ -277,14 +369,18 @@ static void LayoutControls(int w, int h) {
     MoveWindow(g_hBtnAudit,  206, btnY, 102, 26, TRUE);
     MoveWindow(g_hBtnEmit,   314, btnY, 96, 26, TRUE);
     MoveWindow(g_hBtnDoctor, 416, btnY, 104, 26, TRUE);
+    MoveWindow(g_hBtnPack,   526,     btnY, 102, 26, TRUE);
     MoveWindow(g_hBtnBuild,  w - 246, btnY, 110, 26, TRUE);
     MoveWindow(g_hBtnDev,    w - 130, btnY, 120, 26, TRUE);
 
-    MoveWindow(g_hLog, 10, btnY + 32, w - 20, h - (btnY + 38), TRUE);
-    if (g_hLive) MoveWindow(g_hLive, 10, 42, w - 20, h - 122, TRUE);
-    if (g_hLuaInj) MoveWindow(g_hLuaInj, 10, h - 72, w - 190, 26, TRUE);
-    if (g_hBtnInj) MoveWindow(g_hBtnInj, w - 174, h - 72, 164, 26, TRUE);
-    if (g_hBtnReload) MoveWindow(g_hBtnReload, 10, h - 36, 180, 26, TRUE);
+    MoveWindow(g_hLog, 10, btnY + 32, w - 20, h - (btnY + 62), TRUE);
+    if (g_hLive) MoveWindow(g_hLive, 10, 42, w - 20, h - 146, TRUE);
+    if (g_hLuaInj) MoveWindow(g_hLuaInj, 10, h - 96, w - 190, 26, TRUE);
+    if (g_hBtnInj) MoveWindow(g_hBtnInj, w - 174, h - 96, 164, 26, TRUE);
+    if (g_hBtnReload) MoveWindow(g_hBtnReload, 10, h - 60, 180, 26, TRUE);
+    if (g_hCfg) MoveWindow(g_hCfg, 10, 42, w - 20, h - 72, TRUE);
+    if (g_hOmwLog) MoveWindow(g_hOmwLog, 10, 42, w - 20, h - 72, TRUE);
+    if (g_hStatus) MoveWindow(g_hStatus, 0, h - 24, w, 24, TRUE);
 }
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
@@ -304,6 +400,10 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             TabCtrl_InsertItem(g_hTab, 0, &tie);
             tie.pszText = const_cast<char*>("Live OpenMW C-VM Telemetry");
             TabCtrl_InsertItem(g_hTab, 1, &tie);
+            tie.pszText = const_cast<char*>("Load Order & CFG");
+            TabCtrl_InsertItem(g_hTab, 2, &tie);
+            tie.pszText = const_cast<char*>("openmw.log Inspector");
+            TabCtrl_InsertItem(g_hTab, 3, &tie);
 
             g_hPath = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
             g_hBtnNew  = CreateWindowExA(0, "BUTTON", "New...",  WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_NEW, nullptr, nullptr);
@@ -321,6 +421,15 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hBtnAudit  = CreateWindowExA(0, "BUTTON", "Audit 100/100",  WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUDIT, nullptr, nullptr);
             g_hBtnEmit   = CreateWindowExA(0, "BUTTON", "Emit Lua",       WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_EMIT, nullptr, nullptr);
             g_hBtnDoctor = CreateWindowExA(0, "BUTTON", "Doctor CFG",     WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DOCTOR, nullptr, nullptr);
+            g_hBtnPack   = CreateWindowExA(0, "BUTTON", "Package ZIP",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
+            g_hCfg       = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
+            g_hOmwLog    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
+            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v2.17.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
+            g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
+            SendMessageA(g_hBtnPack, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
+            SendMessageA(g_hCfg, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
+            SendMessageA(g_hOmwLog, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
+            SendMessageA(g_hStatus, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             g_hLive      = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_LIVE_EDIT, nullptr, nullptr);
             g_hLuaInj    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "ui.showMessage('Hello from ChitScript C++20!')", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
             g_hBtnInj    = CreateWindowExA(0, "BUTTON", "Run Lua in OpenMW", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_INJECT, nullptr, nullptr);
@@ -339,7 +448,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hCode, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hLog,  WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
 
-            AppendLog("ChitLang Studio v2.15.0 -- Native C++20 OpenMW Compiler & IDE");
+            AppendLog("ChitLang Studio v2.17.0 -- Native C++20 OpenMW Compiler & IDE");
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;
@@ -368,14 +477,18 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
                 g_activeTab = TabCtrl_GetCurSel(g_hTab);
                 int showEd = (g_activeTab == 0) ? SW_SHOW : SW_HIDE;
                 int showLv = (g_activeTab == 1) ? SW_SHOW : SW_HIDE;
-                for (HWND c : { g_hPath, g_hBtnNew, g_hBtnOpen, g_hBtnSave, g_hCode, g_hLog, g_hBtnFmt, g_hBtnLint, g_hBtnAudit, g_hBtnEmit, g_hBtnDoctor, g_hBtnBuild, g_hBtnDev }) {
+                for (HWND c : { g_hPath, g_hBtnNew, g_hBtnOpen, g_hBtnSave, g_hCode, g_hLog, g_hBtnFmt, g_hBtnLint, g_hBtnAudit, g_hBtnEmit, g_hBtnDoctor, g_hBtnPack, g_hBtnBuild, g_hBtnDev }) {
                     ShowWindow(c, showEd);
                 }
                 ShowWindow(g_hLive, showLv);
                 ShowWindow(g_hLuaInj, showLv);
                 ShowWindow(g_hBtnInj, showLv);
                 ShowWindow(g_hBtnReload, showLv);
+                ShowWindow(g_hCfg, (g_activeTab == 2) ? SW_SHOW : SW_HIDE);
+                ShowWindow(g_hOmwLog, (g_activeTab == 3) ? SW_SHOW : SW_HIDE);
                 if (g_activeTab == 1) SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str());
+                if (g_activeTab == 2) SetWindowTextA(g_hCfg, ReadOpenMWCfgSummary().c_str());
+                if (g_activeTab == 3) SetWindowTextA(g_hOmwLog, ReadOpenMWLogErrors().c_str());
             }
             return 0;
         }
@@ -395,6 +508,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             else if (id == IDC_BTN_AUDIT) RunChitCommand("audit");
             else if (id == IDC_BTN_EMIT) RunChitCommand("emit");
             else if (id == IDC_BTN_DOCTOR) RunChitCommand("doctor");
+            else if (id == IDC_BTN_PACK) RunChitCommand("pack");
             else if (id == IDC_BTN_RELOAD) SendOpenMWPluginCmd("reload_all");
             else if (id == IDC_BTN_INJECT) { std::string snip = GetWinText(g_hLuaInj); if (!snip.empty()) { SendOpenMWPluginCmd("EvalLua|" + snip); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); } }
             else if (id == IDC_BTN_BUILD) RunChitCommand("build");
@@ -437,6 +551,18 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             PostQuitMessage(0);
             return 0;
     }
+    if (g_findMsg && msg == g_findMsg) {
+        LPFINDREPLACEA lpfr = (LPFINDREPLACEA)lParam;
+        if (lpfr && (lpfr->Flags & FR_FINDNEXT)) {
+            CHARRANGE cr{}; SendMessageA(g_hCode, EM_EXGETSEL, 0, (LPARAM)&cr);
+            FINDTEXTEXA ft{}; ft.chrg.cpMin = cr.cpMax; ft.chrg.cpMax = -1; ft.lpstrText = lpfr->lpstrFindWhat;
+            if (SendMessageA(g_hCode, EM_FINDTEXTEX, FR_DOWN, (LPARAM)&ft) != -1) {
+                SendMessageA(g_hCode, EM_EXSETSEL, 0, (LPARAM)&ft.chrgText);
+                SetFocus(g_hCode);
+            }
+        }
+        return 0;
+    }
     return DefWindowProcA(hWnd, msg, wParam, lParam);
 }
 
@@ -455,7 +581,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     wc.lpszClassName = "ChitScriptNativeGuiClass";
     RegisterClassExA(&wc);
 
-    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v2.15.0 -- Native C++20 OpenMW Studio (Dark IDE)",
+    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v2.17.0 -- Native C++20 OpenMW Studio (Dark IDE)",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);
@@ -465,6 +591,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
         if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000)) {
             if (msg.wParam == 'S') { SaveEditorToFile(); continue; }
             if (msg.wParam == 'L') { RunChitCommand("lint"); continue; }
+            if (msg.wParam == 'F') { OpenFindDialog(); continue; }
         } else if (msg.message == WM_KEYDOWN && msg.wParam == VK_F5) {
             RunChitCommand("dev");
             continue;
