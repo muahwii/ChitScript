@@ -1,0 +1,22 @@
+name: Validate 500 ChitLang Examples
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile ChitLang C++20 Compiler
+        run: g++ -std=c++20 -O2 -Wall -Wextra -Werror src/chitlang.cpp -o chitlang.exe
+      - name: Validate All 500 Examples
+        run: ./chitlang.exe validate-all examples/pack VALIDATION_REPORT.md
+      - name: Upload Validation Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-report
+          path: VALIDATION_REPORT.md

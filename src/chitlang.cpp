@@ -1458,11 +1458,117 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath) {
     }
     std::puts(("[DOCTOR] Scanned " + std::to_string(filesScanned) + " mod files | BOMs stripped: " + std::to_string(bomFixed) + " | Handler casing fixed: " + std::to_string(caseFixed) + " | CFG duplicates removed: " + std::to_string(cfgDedup)).c_str());
 }
+struct ValidationIssue {
+    std::string category;
+    int lineNo;
+    std::string detail;
+};
+
+static std::vector<ValidationIssue> ValidateChitFile(const fs::path& src) {
+    std::vector<ValidationIssue> issues;
+    std::ifstream in(src);
+    if (!in) {
+        issues.push_back({"COMPILE_FAIL", 0, "Cannot open file"});
+        return issues;
+    }
+
+    const auto& db = GetStdlib();
+    static const std::unordered_set<std::string> kValidMods = {
+        "math","entity","combat","world","native","events","ui","inventory",
+        "quest","faction","audio","shader","ai","magic","alchemy"
+    };
+    static const std::unordered_set<std::string> kKnownPrefixes = {
+        "player","target","camera","input","time","ray"
+    };
+
+    std::string line;
+    int lineNo = 0;
+    std::unordered_set<std::string> declaredImports;
+    while (std::getline(in, line)) {
+        lineNo++;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        int spaces = 0;
+        while (spaces < (int)line.size() && line[spaces] == ' ') spaces++;
+        if (spaces < (int)line.size() && line[spaces] == '\t') {
+            issues.push_back({"INVALID_SYNTAX", lineNo, "Tab indentation used instead of spaces"});
+        }
+        std::string t = Trim(line);
+        if (t.empty() || t[0] == '#' || t.rfind("//", 0) == 0) continue;
+
+        int paren = 0, brack = 0;
+        bool inStr = false; char qChar = 0;
+        for (size_t k = 0; k < t.size(); ++k) {
+            char c = t[k];
+            if (inStr) {
+                if (c == '\\' && k + 1 < t.size()) { k++; continue; }
+                if (c == qChar) inStr = false;
+            } else {
+                if (c == '"' || c == '\'') { inStr = true; qChar = c; }
+                else if (c == '(') paren++;
+                else if (c == ')') paren--;
+                else if (c == '[') brack++;
+                else if (c == ']') brack--;
+            }
+        }
+        if (inStr) issues.push_back({"INVALID_SYNTAX", lineNo, "Unterminated string literal"});
+        if (paren != 0) issues.push_back({"INVALID_SYNTAX", lineNo, "Unbalanced parentheses"});
+        if (brack != 0) issues.push_back({"INVALID_SYNTAX", lineNo, "Unbalanced brackets"});
+
+        if (t.rfind("import ", 0) == 0) {
+            std::stringstream ss(t.substr(7));
+            std::string item;
+            while (std::getline(ss, item, ',')) {
+                item = Trim(item);
+                if (!item.empty()) {
+                    declaredImports.insert(item);
+                    if (!kValidMods.count(item)) {
+                        issues.push_back({"UNKNOWN_SYMBOL", lineNo, "Unknown module '" + item + "'"});
+                    }
+                }
+            }
+            continue;
+        }
+
+        std::string stripped = std::regex_replace(t, std::regex(R"RX("([^"\\]|\\.)*"|'([^'\\]|\\.)*')RX"), "\"\"");
+        static const std::regex memberRx(R"RX(\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)(\s*\()?)RX");
+        std::sregex_iterator it(stripped.begin(), stripped.end(), memberRx);
+        std::sregex_iterator end;
+        for (; it != end; ++it) {
+            std::string obj = (*it)[1].str();
+            std::string mem = (*it)[2].str();
+            bool isCall = (*it)[3].matched;
+            if (kValidMods.count(obj) && isCall) {
+                if (!declaredImports.count(obj)) {
+                    issues.push_back({"UNKNOWN_SYMBOL", lineNo, "Module '" + obj + "' used without import"});
+                } else {
+                    const std::string& luaSrc = db.at(obj).playerLua;
+                    if (luaSrc.find(mem + " =") == std::string::npos && luaSrc.find(mem + "=") == std::string::npos) {
+                        issues.push_back({"UNKNOWN_SYMBOL", lineNo, "Unknown function '" + obj + "." + mem + "()'"});
+                    }
+                }
+            } else if (kKnownPrefixes.count(obj) && !isCall) {
+                std::string fullProp = obj + "." + mem;
+                if (ExpandPlayerTerms(fullProp) == fullProp) {
+                    issues.push_back({"UNKNOWN_SYMBOL", lineNo, "Unknown property '" + fullProp + "'"});
+                }
+            }
+        }
+    }
+
+    try {
+        fs::path tmpOut = fs::temp_directory_path() / "chit_validate_single";
+        BuildChitFile(src, tmpOut);
+    } catch (const std::exception& ex) {
+        issues.push_back({"COMPILE_FAIL", 0, ex.what()});
+    }
+    return issues;
+}
+
 int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v6.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v7.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -1569,6 +1675,59 @@ int main(int argc, char** argv) {
             auto t1 = std::chrono::high_resolution_clock::now();
             double ms = (double)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count() / 1000.0;
             std::puts(("[COMPILE-PACK] Batch-compiled " + std::to_string(okCnt) + " .chit mods -> " + outDir.string() + " in " + std::to_string(ms) + " ms").c_str());
+        } else if (a1 == "validate-all") {
+            fs::path dir = (argc >= 3) ? fs::path(argv[2]) : fs::path("examples\\pack");
+            fs::path reportPath = (argc >= 4) ? fs::path(argv[3]) : fs::path("VALIDATION_REPORT.md");
+            auto t0 = std::chrono::high_resolution_clock::now();
+            int total = 0, passed = 0, compileFails = 0, unknownSyms = 0, syntaxErrs = 0;
+            std::vector<fs::path> files;
+            for (auto& e : fs::directory_iterator(dir)) {
+                if (e.is_regular_file() && e.path().extension() == ".chit") files.push_back(e.path());
+            }
+            std::sort(files.begin(), files.end());
+
+            std::string md = "# ChitLang Batch Validation Report (v7.0.0)\n\n";
+            std::string failDetails;
+            for (const auto& f : files) {
+                total++;
+                auto iss = ValidateChitFile(f);
+                if (iss.empty()) {
+                    passed++;
+                } else {
+                    bool hasComp = false, hasSym = false, hasSyn = false;
+                    for (const auto& i : iss) {
+                        if (i.category == "COMPILE_FAIL") hasComp = true;
+                        else if (i.category == "UNKNOWN_SYMBOL") hasSym = true;
+                        else if (i.category == "INVALID_SYNTAX") hasSyn = true;
+                        failDetails += "- **`" + f.filename().string() + "`** (Line " + std::to_string(i.lineNo) + ") [" + i.category + "]: " + i.detail + "\n";
+                    }
+                    if (hasComp) compileFails++;
+                    if (hasSym) unknownSyms++;
+                    if (hasSyn) syntaxErrs++;
+                }
+            }
+            auto t1 = std::chrono::high_resolution_clock::now();
+            double ms = (double)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count() / 1000.0;
+
+            md += "| Metric | Count |\n| :--- | ---: |\n";
+            md += "| **Total Examples Scanned** | **" + std::to_string(total) + "** |\n";
+            md += "| **Compiles Successfully (Clean)** | **" + std::to_string(passed) + "** |\n";
+            md += "| **Fails Compilation** | " + std::to_string(compileFails) + " |\n";
+            md += "| **Uses Unknown Functions / Properties** | " + std::to_string(unknownSyms) + " |\n";
+            md += "| **Has Invalid Syntax** | " + std::to_string(syntaxErrs) + " |\n";
+            md += "| **Validation Time** | " + std::to_string(ms) + " ms |\n\n";
+            if (!failDetails.empty()) md += "## Failures & Warnings\n\n" + failDetails;
+            else md += "## Status\n\nAll **" + std::to_string(total) + "/" + std::to_string(total) + "** examples passed syntax, symbol, and AOT compilation checks with **0 errors**.\n";
+
+            WriteTextFile(reportPath, md);
+            std::puts(("[VALIDATE-ALL] Scanned: " + std::to_string(total) +
+                       " | Passed: " + std::to_string(passed) +
+                       " | Compile Fails: " + std::to_string(compileFails) +
+                       " | Unknown Symbols: " + std::to_string(unknownSyms) +
+                       " | Syntax Errors: " + std::to_string(syntaxErrs) +
+                       " (" + std::to_string(ms) + " ms)").c_str());
+            if (!failDetails.empty()) std::puts(failDetails.c_str());
+            return (passed == total && total > 0) ? 0 : 1;
         } else if (a1 == "verify-all") {
             fs::path dir = (argc >= 3) ? fs::path(argv[2]) : fs::path("examples\\pack");
             int verified = 0;
