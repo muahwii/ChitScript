@@ -58,3 +58,22 @@ on key("Period"):
     events.broadcast_near(600, "ChitShockwave", { power = 12 })
     native.banner("KINETIC SHOCKWAVE: {len(enemies)} HIT", 1.8)
     say "Frontal shockwave hit {len(enemies)} targets!"
+
+on key("Comma"):
+    raycast(750)
+    if ray.hit and ray.target:
+        raw_lua:
+            local _util = require('openmw.util')
+            local _amb = require('openmw.ambient')
+            if types.Actor.objectIsInstance(ray.target) then
+                core.vfx.spawn('meshes/e/magic_hit_mysticism.nif', ray.target.position + _util.vector3(0, 0, 65))
+                _amb.playSound('mysticism hit')
+                inventory.snatch_from(ray.target)
+                ui.showMessage("TELEKINETIC SNATCH: Lifted item from " .. tostring(ray.target.recordId) .. "!")
+            else
+                ui.showMessage("Aim at an NPC or creature to Tele-Snatch!")
+            end
+        native.rumble(0.40, 0.15)
+        native.banner("TELEKINETIC POCKET-SNATCH!", 1.6)
+    else:
+        say "No target in Tele-Snatch range"

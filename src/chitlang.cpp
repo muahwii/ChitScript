@@ -136,9 +136,11 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
             "    has = function(id) return types.Actor.inventory(self):countOf(tostring(id)) > 0 end,\n"
             "    remove = function(id, n) core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = tonumber(n) or 1 }) end,\n"
+            "    snatch_from = function(t) if t and t:isValid() then core.sendGlobalEvent('_ChitTeleSnatch', { thief = self.object, target = t }) end end,\n"
             "}",
             {
-                {"_ChitInvRemove", "            if data and data.target and data.target:isValid() and data.recordId then local it = types.Actor.inventory(data.target):find(data.recordId); if it and it:isValid() then it:remove(tonumber(data.count) or 1) end end"}
+                {"_ChitInvRemove", "            if data and data.target and data.target:isValid() and data.recordId then local it = types.Actor.inventory(data.target):find(data.recordId); if it and it:isValid() then it:remove(tonumber(data.count) or 1) end end"},
+                {"_ChitTeleSnatch", "            if data and data.thief and data.target and data.thief:isValid() and data.target:isValid() then local inv = types.Actor.inventory(data.target); local all = inv:getAll(); local cand = {}; for _, it in ipairs(all) do if it:isValid() and it.count > 0 and not types.Actor.hasEquipped(data.target, it) then cand[#cand+1] = it end end; if #cand == 0 and #all > 0 then cand[1] = all[1] end; if #cand > 0 then local pick = cand[math.random(1, #cand)]; local take = (pick.recordId == 'gold_001') and math.min(pick.count, 50) or 1; local nm = (pick.type and pick.type.record and pick.type.record(pick) and pick.type.record(pick).name) or pick.recordId; pick:split(take):moveInto(types.Actor.inventory(data.thief)); data.thief:sendEvent('ChitSnatchResult', { ok = true, name = nm, count = take, victim = data.target.recordId }) else data.thief:sendEvent('ChitSnatchResult', { ok = false }) end end"}
             }
         }}
     };
