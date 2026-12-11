@@ -1,0 +1,477 @@
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <unordered_map>
+#include <unordered_set>
+#include <filesystem>
+#include <regex>
+#include <chrono>
+#include <thread>
+#include <algorithm>
+
+namespace fs = std::filesystem;
+
+struct StdModule {
+    std::vector<std::string> reqs;
+    std::string playerLua;
+    std::vector<std::pair<std::string, std::string>> globalHandlers;
+};
+
+static const std::unordered_map<std::string, StdModule>& GetStdlib() {
+    static const std::unordered_map<std::string, StdModule> db = {
+        {"math", {
+            {"local util = require('openmw.util')"},
+            "local math_lib = {\n"
+            "    lerp = function(a, b, t) return a + (b - a) * t end,\n"
+            "    clamp = function(v, lo, hi) return math.min(hi, math.max(lo, v)) end,\n"
+            "    smoothstep = function(e0, e1, x) local t = math.min(1.0, math.max(0.0, (x - e0) / math.max(0.0001, e1 - e0))); return t * t * (3.0 - 2.0 * t) end,\n"
+            "    vec3 = function(x, y, z) return util.vector3(x or 0, y or 0, z or 0) end,\n"
+            "}",
+            {}
+        }},
+        {"entity", {
+            {},
+            "local entity = {\n"
+            "    is_alive = function(a) return a ~= nil and a:isValid() and types.Actor.objectIsInstance(a) and types.Actor.stats.dynamic.health(a).current > 0 end,\n"
+            "    get_hp = function(a) return (a and a:isValid()) and types.Actor.stats.dynamic.health(a).current or 0 end,\n"
+            "    get_stamina = function(a) return (a and a:isValid()) and types.Actor.stats.dynamic.fatigue(a).current or 0 end,\n"
+            "    has_item = function(a, id) return (a and a:isValid()) and types.Actor.inventory(a):countOf(tostring(id)) > 0 end,\n"
+            "    teleport = function(a, cell, pos) if a and a:isValid() then core.sendGlobalEvent('_ChitStdTeleport', { target = a, cell = tostring(cell or ''), pos = pos }) end end,\n"
+            "    set_scale = function(a, s) if a and a:isValid() then core.sendGlobalEvent('_ChitStdScale', { target = a, scale = tonumber(s) or 1.0 }) end end,\n"
+            "}",
+            {
+                {"_ChitStdTeleport", "            if data and data.target and data.target:isValid() then data.target:teleport(data.cell or '', data.pos) end"},
+                {"_ChitStdScale", "            if data and data.target and data.target:isValid() then data.target:setScale(data.scale or 1.0) end"}
+            }
+        }},
+        {"combat", {
+            {"local util = require('openmw.util')"},
+            "local combat = {\n"
+            "    apply_damage = function(t, amt) if t and t:isValid() then core.sendGlobalEvent('_ChitStdDamage', { target = t, amount = tonumber(amt) or 0 }) end end,\n"
+            "    get_weapon = function(a) return (a and a:isValid()) and types.Actor.getEquipment(a, types.Actor.EQUIPMENT_SLOT.CarriedRight) or nil end,\n"
+            "    in_front = function(t, maxDeg)\n"
+            "        if not t or not t:isValid() then return false end\n"
+            "        local d = t.position - self.position; local len = d:length(); if len < 0.001 then return true end\n"
+            "        local yaw = self.rotation:getYaw(); local fwd = util.vector3(math.sin(yaw), math.cos(yaw), 0)\n"
+            "        local dir = util.vector3(d.x / len, d.y / len, 0)\n"
+            "        return math.deg(math.acos(math.min(1.0, math.max(-1.0, fwd:dot(dir))))) <= (maxDeg or 65.0)\n"
+            "    end,\n"
+            "}",
+            {
+                {"_ChitStdDamage", "            if data and data.target and data.target:isValid() then local hs = types.Actor.stats.dynamic.health(data.target); hs.current = math.max(0, hs.current - (tonumber(data.amount) or 0)) end"}
+            }
+        }},
+        {"world", {
+            {"local nearby = require('openmw.nearby')"},
+            "local world = {\n"
+            "    cell_name = function() return (self.cell and self.cell.name) or '' end,\n"
+            "    is_exterior = function() return (self.cell and self.cell.isExterior) == true end,\n"
+            "    game_hour = function() return (core.getGameTime() / 3600.0) % 24.0 end,\n"
+            "    find_near = function(pos, r)\n"
+            "        local o, rad, out = pos or self.position, tonumber(r) or 500.0, {}\n"
+            "        for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and (a.position - o):length() <= rad then out[#out+1] = a end end\n"
+            "        return out\n"
+            "    end,\n"
+            "    spawn_at = function(id, pos) core.sendGlobalEvent('_ChitStdSpawn', { recordId = tostring(id), pos = pos or self.position, cell = (self.cell and self.cell.name) or '' }) end,\n"
+            "}",
+            {
+                {"_ChitStdSpawn", "            if data and data.recordId then local o = world.createObject(data.recordId, 1); if o and o:isValid() then o:teleport(data.cell or '', data.pos) end end"}
+            }
+        }},
+        {"native", {
+            {},
+            "local native = {\n"
+            "    fps = function() return (type(_OpenMWNative_GetFps) == 'function') and _OpenMWNative_GetFps() or ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 0) end,\n"
+            "    ping = function(m) return (type(_OpenMWNative_Ping) == 'function') and _OpenMWNative_Ping(tostring(m or 'ping')) or '' end,\n"
+            "    rumble = function(i, s) if I.OpenMWNative and I.OpenMWNative.rumble then I.OpenMWNative.rumble(i, s) end end,\n"
+            "    hitstop = function(ms) if I.OpenMWNative and I.OpenMWNative.hitstop then I.OpenMWNative.hitstop(ms) end end,\n"
+            "    banner = function(t, s) if I.OpenMWNative and I.OpenMWNative.showOverlayBanner then I.OpenMWNative.showOverlayBanner(tostring(t), s or 2.5) end end,\n"
+            "}",
+            {}
+        }},
+        {"events", {
+            {"local nearby = require('openmw.nearby')"},
+            "local events = {\n"
+            "    emit_global = function(ev, p) core.sendGlobalEvent(tostring(ev), p or {}) end,\n"
+            "    emit_local = function(t, ev, p) if t and t:isValid() then t:sendEvent(tostring(ev), p or {}) end end,\n"
+            "    broadcast_near = function(r, ev, p) local rad = tonumber(r) or 800.0; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and (a.position - self.position):length() <= rad then a:sendEvent(tostring(ev), p or {}) end end end,\n"
+            "}",
+            {}
+        }},
+        {"ui", {
+            {"local util = require('openmw.util')"},
+            "local _chitWidgets = {}\n"
+            "local ui_lib = {\n"
+            "    text = function(id, x, y, msg, sz)\n"
+            "        local k = tostring(id); if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end) end\n"
+            "        _chitWidgets[k] = ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 20) }, content = ui.content({ { type = ui.TYPE.Text, props = { text = tostring(msg or ''), textSize = sz or 16, textColor = util.color.rgb(0.95, 0.95, 0.95) } } }) })\n"
+            "    end,\n"
+            "    bar = function(id, x, y, w, h, pct)\n"
+            "        local k = tostring(id); local fw = math.floor((w or 160) * math.min(1.0, math.max(0.0, tonumber(pct) or 0)))\n"
+            "        if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end) end\n"
+            "        _chitWidgets[k] = ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 44), size = util.vector2(w or 160, h or 10) }, content = ui.content({ { type = ui.TYPE.Image, props = { resource = ui.texture({ path = 'white' }), size = util.vector2(w or 160, h or 10), color = util.color.rgba(0.08, 0.10, 0.14, 0.85) } }, { type = ui.TYPE.Image, props = { resource = ui.texture({ path = 'white' }), size = util.vector2(fw, h or 10), color = util.color.rgba(0.25, 0.78, 1.0, 0.95) } } }) })\n"
+            "    end,\n"
+            "    clear = function(id) local k = tostring(id); if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end); _chitWidgets[k] = nil end end,\n"
+            "}",
+            {}
+        }},
+        {"inventory", {
+            {},
+            "local inventory = {\n"
+            "    count = function(id) return types.Actor.inventory(self):countOf(tostring(id)) end,\n"
+            "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
+            "    has = function(id) return types.Actor.inventory(self):countOf(tostring(id)) > 0 end,\n"
+            "    remove = function(id, n) core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = tonumber(n) or 1 }) end,\n"
+            "}",
+            {
+                {"_ChitInvRemove", "            if data and data.target and data.target:isValid() and data.recordId then local it = types.Actor.inventory(data.target):find(data.recordId); if it and it:isValid() then it:remove(tonumber(data.count) or 1) end end"}
+            }
+        }}
+    };
+    return db;
+}
+static std::string Trim(const std::string& s) {
+    size_t a = s.find_first_not_of(" \t\r\n");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+static std::string TranspileExpr(std::string e) {
+    e = Trim(e);
+    std::smatch m;
+    if (std::regex_match(e, m, std::regex(R"RX(^\[(.+?)\s+for\s+([A-Za-z_]\w*)\s+in\s+(.+?)(?:\s+if\s+(.+))?\]$)RX"))) {
+        std::string mapE = TranspileExpr(m[1]), var = m[2], itE = TranspileExpr(m[3]), condE = m[4].matched ? TranspileExpr(m[4]) : "";
+        if (!condE.empty())
+            return "(function() local _r = {}; for _, " + var + " in ipairs(" + itE + ") do if " + condE + " then _r[#_r+1] = " + mapE + " end end; return _r end)()";
+        return "(function() local _r = {}; for _, " + var + " in ipairs(" + itE + ") do _r[#_r+1] = " + mapE + " end; return _r end)()";
+    }
+    e = std::regex_replace(e, std::regex(R"RX(\bTrue\b)RX"), "true");
+    e = std::regex_replace(e, std::regex(R"RX(\bFalse\b)RX"), "false");
+    e = std::regex_replace(e, std::regex(R"RX(\bNone\b)RX"), "nil");
+    e = std::regex_replace(e, std::regex(R"RX(\blen\(([^)]+)\))RX"), "(#($1))");
+    e = std::regex_replace(e, std::regex(R"RX(\bstr\(([^)]+)\))RX"), "tostring($1)");
+    e = std::regex_replace(e, std::regex(R"RX(\b([A-Za-z_]\w*)\.valid\b)RX"), "($1 ~= nil and $1:isValid())");
+    e = std::regex_replace(e, std::regex(R"RX(\bplayer\.hp_pct\b)RX"), "(types.Actor.stats.dynamic.health(self).current / math.max(1, types.Actor.stats.dynamic.health(self).base))");
+    e = std::regex_replace(e, std::regex(R"RX(\bplayer\.hp\b)RX"), "types.Actor.stats.dynamic.health(self).current");
+    e = std::regex_replace(e, std::regex(R"RX(\bplayer\.stamina\b)RX"), "types.Actor.stats.dynamic.fatigue(self).current");
+    e = std::regex_replace(e, std::regex(R"RX(\bplayer\.pos\b)RX"), "self.position");
+    e = std::regex_replace(e, std::regex(R"RX(\bray\.hit\b)RX"), "(_ray ~= nil and _ray.hit == true)");
+    e = std::regex_replace(e, std::regex(R"RX(\bray\.pos\b)RX"), "(_ray and _ray.hitPos or self.position)");
+    e = std::regex_replace(e, std::regex(R"RX(\bray\.target\b)RX"), "(_ray and _ray.hitObject or nil)");
+    e = std::regex_replace(e, std::regex(R"RX(!=)RX"), "~=");
+    return e;
+}
+
+static std::string TranspileFString(const std::string& tmpl) {
+    std::string res;
+    size_t pos = 0;
+    while (pos < tmpl.size()) {
+        size_t l = tmpl.find('{', pos);
+        if (l == std::string::npos) {
+            if (!res.empty()) res += " .. ";
+            res += "\"" + tmpl.substr(pos) + "\"";
+            break;
+        }
+        if (l > pos) {
+            if (!res.empty()) res += " .. ";
+            res += "\"" + tmpl.substr(pos, l - pos) + "\"";
+        }
+        size_t r = tmpl.find('}', l + 1);
+        if (r == std::string::npos) break;
+        if (!res.empty()) res += " .. ";
+        res += "tostring(" + TranspileExpr(tmpl.substr(l + 1, r - l - 1)) + ")";
+        pos = r + 1;
+    }
+    return res.empty() ? "\"\"" : res;
+}
+
+struct LineItem { int indent; std::string text; };
+
+static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items, size_t& idx, int baseIndent, const std::string& luaInd, bool& usesRay, const std::unordered_set<std::string>& stateVars) {
+    std::vector<std::string> out;
+    while (idx < items.size() && items[idx].indent >= baseIndent) {
+        int ind = items[idx].indent;
+        std::string s = items[idx].text;
+        idx++;
+        std::smatch m;
+        if (s.rfind("guard ", 0) == 0) {
+            out.push_back(luaInd + "if not (" + TranspileExpr(s.substr(6)) + ") then return end");
+        } else if (s.rfind("return ", 0) == 0) {
+            out.push_back(luaInd + "return " + TranspileExpr(s.substr(7)));
+        } else if (s.rfind("if ", 0) == 0 && s.back() == ':') {
+            out.push_back(luaInd + "if " + TranspileExpr(s.substr(3, s.size() - 4)) + " then");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            while (idx < items.size() && items[idx].indent == ind && (items[idx].text.rfind("elif ", 0) == 0 || items[idx].text == "else:")) {
+                std::string br = items[idx].text; idx++;
+                if (br.rfind("elif ", 0) == 0) out.push_back(luaInd + "elseif " + TranspileExpr(br.substr(5, br.size() - 6)) + " then");
+                else out.push_back(luaInd + "else");
+                auto bb = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+                out.insert(out.end(), bb.begin(), bb.end());
+            }
+            out.push_back(luaInd + "end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^for\s+([A-Za-z_]\w*)\s+in\s+(.+):$)RX"))) {
+            out.push_back(luaInd + "for _, " + m[1].str() + " in ipairs(" + TranspileExpr(m[2].str()) + ") do");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (s.rfind("say ", 0) == 0) {
+            std::string raw = Trim(s.substr(4));
+            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') raw = raw.substr(1, raw.size() - 2);
+            out.push_back(luaInd + "ui.showMessage(" + TranspileFString(raw) + ")");
+        } else if (s.rfind("raycast(", 0) == 0 && s.back() == ')') {
+            usesRay = true;
+            std::string d = TranspileExpr(s.substr(8, s.size() - 9));
+            out.push_back(luaInd + "local _camPos = camera.getPosition()");
+            out.push_back(luaInd + "local _camDir = camera.viewportToWorldVector(util.vector2(0.5, 0.5))");
+            out.push_back(luaInd + "local _ray = nearby.castRenderingRay(_camPos, _camPos + _camDir * (" + d + "), { ignore = self.object })");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^([A-Za-z_]\w*)\s*(\+=|-=|\*=|/=)\s*(.+)$)RX"))) {
+            std::string v = m[1], op = m[2], rhs = TranspileExpr(m[3]);
+            std::string tv = stateVars.count(v) ? ("_state." + v) : v;
+            out.push_back(luaInd + tv + " = " + tv + " " + op[0] + " (" + rhs + ")");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^([A-Za-z_]\w*)\s*=\s*(.+)$)RX"))) {
+            std::string v = m[1], rhs = TranspileExpr(m[2]);
+            if (stateVars.count(v)) out.push_back(luaInd + "_state." + v + " = " + rhs);
+            else out.push_back(luaInd + "local " + v + " = " + rhs);
+        } else {
+            out.push_back(luaInd + TranspileExpr(s));
+        }
+    }
+    return out;
+}
+static void WriteTextFile(const fs::path& p, const std::string& content) {
+    std::ofstream f(p, std::ios::binary);
+    f.write(content.data(), (std::streamsize)content.size());
+}
+
+static void BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) {
+    std::ifstream in(srcPath);
+    if (!in) throw std::runtime_error("Cannot open " + srcPath.string());
+    std::vector<LineItem> items;
+    std::string line;
+    while (std::getline(in, line)) {
+        std::string t = Trim(line);
+        if (t.empty() || t[0] == '#' || t.rfind("//", 0) == 0) continue;
+        int ind = (int)(line.find_first_not_of(" \t"));
+        items.push_back({ind, t});
+    }
+
+    std::string modName = srcPath.stem().string(), version = "1.0.0";
+    std::vector<std::string> imports, topLocals, classLines, funcLines, frameBody;
+    std::vector<std::pair<std::string, std::string>> stateDefaults;
+    std::unordered_set<std::string> stateVars;
+    std::vector<std::pair<std::string, std::vector<std::string>>> keyHandlers, evHandlers, globalHandlers, timers;
+    bool usesRay = false;
+
+    size_t i = 0;
+    std::smatch m;
+    while (i < items.size()) {
+        int ind = items[i].indent;
+        std::string s = items[i].text;
+        i++;
+        if (std::regex_match(s, m, std::regex(R"RX(^mod\s+"([^"]+)"(?:\s+version\s+"([^"]+)")?$)RX"))) {
+            modName = m[1]; if (m[2].matched) version = m[2];
+        } else if (std::regex_match(s, m, std::regex(R"RX(^import\s+(.+)$)RX"))) {
+            std::stringstream ss(m[1].str()); std::string tok;
+            while (std::getline(ss, tok, ',')) {
+                tok = Trim(tok);
+                if (!tok.empty() && std::find(imports.begin(), imports.end(), tok) == imports.end()) imports.push_back(tok);
+            }
+        } else if (std::regex_match(s, m, std::regex(R"RX(^from\s+([A-Za-z_]\w*)\s+import\s+(.+)$)RX"))) {
+            std::string modTok = m[1].str();
+            if (std::find(imports.begin(), imports.end(), modTok) == imports.end()) imports.push_back(modTok);
+            std::string alias = (modTok == "math") ? "math_lib" : (modTok == "ui" ? "ui_lib" : modTok);
+            std::stringstream ss(m[2].str()); std::string sym;
+            while (std::getline(ss, sym, ',')) { sym = Trim(sym); if (!sym.empty()) topLocals.push_back("local " + sym + " = " + alias + "." + sym); }
+        } else if (std::regex_match(s, m, std::regex(R"RX(^state\s+([A-Za-z_]\w*)\s*=\s*(.+)$)RX"))) {
+            stateVars.insert(m[1].str());
+            stateDefaults.push_back({m[1].str(), TranspileExpr(m[2].str())});
+        } else if (std::regex_match(s, m, std::regex(R"RX(^class\s+([A-Za-z_]\w*):$)RX"))) {
+            std::string cn = m[1].str();
+            classLines.push_back("local " + cn + " = {}\n" + cn + ".__index = " + cn);
+            while (i < items.size() && items[i].indent > ind) {
+                int mind = items[i].indent; std::string ms = items[i].text; i++;
+                if (std::regex_match(ms, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\):$)RX"))) {
+                    std::string mn = m[1].str(), rawArgs = m[2].str();
+                    std::vector<std::string> cleanArgs; std::stringstream ss(rawArgs); std::string a;
+                    while (std::getline(ss, a, ',')) { a = Trim(a); if (!a.empty() && a != "self") cleanArgs.push_back(a); }
+                    std::string argStr; for (size_t k = 0; k < cleanArgs.size(); ++k) argStr += (k ? ", " : "") + cleanArgs[k];
+                    auto mb = CompileStmts(items, i, mind + 1, "    ", usesRay, stateVars);
+                    if (mn == "__init__") {
+                        classLines.push_back("function " + cn + ".new(" + argStr + ")\n    local self = setmetatable({}, " + cn + ")");
+                        classLines.insert(classLines.end(), mb.begin(), mb.end());
+                        classLines.push_back("    return self\nend");
+                    } else {
+                        classLines.push_back("function " + cn + ":" + mn + "(" + argStr + ")");
+                        classLines.insert(classLines.end(), mb.begin(), mb.end());
+                        classLines.push_back("end");
+                    }
+                }
+            }
+        } else if (std::regex_match(s, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\):$)RX"))) {
+            std::string fn = m[1].str(), fa = m[2].str();
+            auto fb = CompileStmts(items, i, ind + 1, "    ", usesRay, stateVars);
+            funcLines.push_back("local function " + fn + "(" + fa + ")");
+            funcLines.insert(funcLines.end(), fb.begin(), fb.end());
+            funcLines.push_back("end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^every\s+([0-9.]+)s:$)RX"))) {
+            timers.push_back({m[1].str(), CompileStmts(items, i, ind + 1, "                ", usesRay, stateVars)});
+        } else if (std::regex_match(s, m, std::regex(R"RX(^on\s+key\("([A-Za-z0-9_]+)"\):$)RX"))) {
+            keyHandlers.push_back({m[1].str(), CompileStmts(items, i, ind + 1, "                ", usesRay, stateVars)});
+        } else if (std::regex_match(s, m, std::regex(R"RX(^on\s+hit\(([^)]*)\):$)RX"))) {
+            auto hb = CompileStmts(items, i, ind + 1, "            ", usesRay, stateVars);
+            std::vector<std::string> full = {"            local attacker = data and data.attacker", "            local target = data and data.target or self.object", "            local dmg = data and data.damage or 0"};
+            full.insert(full.end(), hb.begin(), hb.end());
+            evHandlers.push_back({"Hit", full});
+        } else if (std::regex_match(s, m, std::regex(R"RX(^on\s+frame\(([^)]*)\):$)RX"))) {
+            auto fb = CompileStmts(items, i, ind + 1, "            ", usesRay, stateVars);
+            frameBody.insert(frameBody.end(), fb.begin(), fb.end());
+        } else if (std::regex_match(s, m, std::regex(R"RX(^([A-Za-z_]\w*)\s*=\s*(.+)$)RX"))) {
+            topLocals.push_back("local " + m[1].str() + " = " + TranspileExpr(m[2].str()));
+        }
+    }
+
+    const auto& db = GetStdlib();
+    std::unordered_set<std::string> reqs = {"local core = require('openmw.core')", "local self = require('openmw.self')", "local types = require('openmw.types')", "local ui = require('openmw.ui')", "local I = require('openmw.interfaces')"};
+    if (!keyHandlers.empty()) reqs.insert("local input = require('openmw.input')");
+    if (usesRay) { reqs.insert("local nearby = require('openmw.nearby')"); reqs.insert("local camera = require('openmw.camera')"); reqs.insert("local util = require('openmw.util')"); }
+
+    std::vector<std::string> stdBlocks;
+    std::unordered_set<std::string> seenGh;
+    for (const auto& im : imports) {
+        auto it = db.find(im);
+        if (it == db.end()) throw std::runtime_error("Unknown stdlib module: " + im);
+        for (const auto& r : it->second.reqs) reqs.insert(r);
+        stdBlocks.push_back(it->second.playerLua);
+        if (im == "math") stdBlocks.push_back("for _k, _v in pairs(math_lib) do math[_k] = _v end");
+        if (im == "ui") stdBlocks.push_back("for _k, _v in pairs(ui_lib) do ui[_k] = _v end");
+        for (const auto& gh : it->second.globalHandlers) {
+            if (seenGh.insert(gh.first).second) globalHandlers.push_back({gh.first, {gh.second}});
+        }
+    }
+
+    fs::path modRoot = modsDir / modName, scrDir = modRoot / "scripts" / modName, l10nDir = modRoot / "l10n" / modName;
+    fs::create_directories(scrDir); fs::create_directories(l10nDir);
+
+    std::string pOut = "-- Generated by Native C++20 ChitLang Compiler (" + modName + " v" + version + ")\n";
+    for (const auto& r : reqs) pOut += r + "\n";
+    pOut += "\n";
+    for (const auto& sb : stdBlocks) pOut += sb + "\n";
+    if (!stateDefaults.empty()) {
+        pOut += "local _state = { ";
+        for (size_t k = 0; k < stateDefaults.size(); ++k) pOut += (k ? ", " : "") + stateDefaults[k].first + " = " + stateDefaults[k].second;
+        pOut += " }\n";
+    }
+    for (size_t k = 0; k < timers.size(); ++k) pOut += "local _timer_" + std::to_string(k) + " = 0.0\n";
+    for (const auto& cl : classLines) pOut += cl + "\n";
+    for (const auto& fl : funcLines) pOut += fl + "\n";
+    for (const auto& tl : topLocals) pOut += tl + "\n";
+
+    pOut += "return {\n    engineHandlers = {\n";
+    if (!timers.empty() || !frameBody.empty()) {
+        pOut += "        onUpdate = function(dt)\n";
+        for (size_t k = 0; k < timers.size(); ++k) {
+            std::string ks = std::to_string(k);
+            pOut += "            _timer_" + ks + " = _timer_" + ks + " + dt\n";
+            pOut += "            if _timer_" + ks + " >= " + timers[k].first + " then\n                _timer_" + ks + " = 0.0\n";
+            for (const auto& l : timers[k].second) pOut += l + "\n";
+            pOut += "            end\n";
+        }
+        for (const auto& l : frameBody) pOut += l + "\n";
+        pOut += "        end,\n";
+    }
+    if (!keyHandlers.empty()) {
+        pOut += "        onKeyPress = function(key)\n";
+        for (const auto& kh : keyHandlers) {
+            pOut += "            if key.code == input.KEY." + kh.first + " then\n";
+            for (const auto& l : kh.second) pOut += l + "\n";
+            pOut += "            end\n";
+        }
+        pOut += "        end,\n";
+    }
+    if (!stateDefaults.empty()) {
+        pOut += "        onSave = function() return _state end,\n";
+        pOut += "        onLoad = function(s) if s then for k, v in pairs(s) do _state[k] = v end end end,\n";
+    }
+    pOut += "    },\n    eventHandlers = {\n";
+    for (const auto& eh : evHandlers) {
+        pOut += "        " + eh.first + " = function(data)\n";
+        for (const auto& l : eh.second) pOut += l + "\n";
+        pOut += "        end,\n";
+    }
+pOut += "    }\n}\n";
+WriteTextFile(scrDir / "player.lua", pOut);
+std::string omwOut = "PLAYER: scripts/" + modName + "/player.lua\n";
+if (!globalHandlers.empty()) {
+omwOut += "GLOBAL: scripts/" + modName + "/global.lua\n";
+std::string gOut = "-- Generated by Native C++20 ChitLang Compiler (" + modName + " v" + version + " - Global)\nlocal world = require('openmw.world')\nlocal types = require('openmw.types')\nreturn {\n    eventHandlers = {\n";
+for (const auto& gh : globalHandlers) {
+gOut += "        " + gh.first + " = function(data)\n";
+for (const auto& l : gh.second) gOut += l + "\n";
+gOut += "        end,\n";
+}
+gOut += "    }\n}\n";
+WriteTextFile(scrDir / "global.lua", gOut);
+}
+WriteTextFile(modRoot / (modName + ".omwscripts"), omwOut);
+WriteTextFile(l10nDir / "en.yaml", std::string("ModName: \"") + modName + "\"\n");
+}
+int main(int argc, char** argv) {
+try {
+std::string a1 = (argc >= 2) ? argv[1] : "-h";
+if (a1 == "-h" || a1 == "--help") {
+std::puts("ChitLang Native C++20 Compiler v2.3 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new  [out_dir]\n  chit check <file.chit>\n  chit watch <file.chit> [mods_dir]");
+return 0;
+}
+fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
+if (a1 == "new") {
+std::string name = (argc >= 3) ? argv[2] : "NewChitMod";
+fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : fs::current_path();
+fs::path outF = outDir / (name + ".chit");
+std::string tpl = std::string("mod \"") + name + R"TPL(" version "1.0.0"
+import math, entity, combat, world, native, ui
+
+on key("G"):
+    say ")TPL" + name + R"TPL( active @ {native.fps()} FPS!"
+)TPL";
+WriteTextFile(outF, tpl);
+std::puts(("[OK] Scaffolded " + outF.string()).c_str());
+} else if (a1 == "check") {
+fs::path src = argv[2];
+BuildChitFile(src, fs::temp_directory_path() / "chit_check");
+std::puts(("[OK] " + src.filename().string() + " valid (Pure C++20 ChitLang v2.3)").c_str());
+} else if (a1 == "build") {
+fs::path src = argv[2];
+fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
+BuildChitFile(src, mods);
+std::puts(("[OK] Compiled " + src.filename().string() + " -> " + (mods / src.stem()).string()).c_str());
+} else if (a1 == "watch") {
+fs::path src = fs::weakly_canonical(argv[2]);
+fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
+fs::file_time_type last{};
+std::puts(("[WATCH] Pure C++20 watching " + src.string() + " (Ctrl+C to stop)").c_str());
+while (true) {
+if (fs::exists(src)) {
+auto cur = fs::last_write_time(src);
+if (cur != last) {
+last = cur;
+try { BuildChitFile(src, mods); std::puts(("[OK] Recompiled " + src.filename().string()).c_str()); }
+catch (const std::exception& ex) { std::puts((std::string("[ERR] ") + ex.what()).c_str()); }
+}
+}
+std::this_thread::sleep_for(std::chrono::milliseconds(350));
+}
+} else {
+fs::path src = argv[1];
+BuildChitFile(src, defaultMods);
+std::puts(("[OK] Compiled " + src.filename().string()).c_str());
+}
+return 0;
+} catch (const std::exception& e) {
+std::puts((std::string("[ERR] ") + e.what()).c_str());
+return 1;
+}
+}
