@@ -1,4 +1,4 @@
-﻿import argparse, re, shutil, subprocess, sys, time
+import argparse, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -54,7 +54,7 @@ def heal_cpp_project(repo_dir: Path) -> dict:
             changed = False
             needed_headers = {hdr for sym, hdr in STD_HEADERS.items() if sym in out and f"#include {hdr}" not in "\n".join(lines)}
             if needed_headers:
-                idx = max([i + 1 for i, ln in enumerate(lines) if ln.startswith("#include")] or)
+                idx = max([i + 1 for i, ln in enumerate(lines) if ln.startswith("#include")] or [0])
                 for hdr in sorted(needed_headers, reverse=True):
                     lines.insert(idx, f"#include {hdr}"); patched += 1; changed = True
             for m in re.finditer(r":(\d+):\d+:\s*error:\s*unused parameter '([A-Za-z0-9_]+)'", out):
