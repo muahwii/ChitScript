@@ -471,11 +471,60 @@ WriteTextFile(modRoot / (modName + ".omwscripts"), omwOut);
 WriteTextFile(l10nDir / "en.yaml", std::string("ModName: \"") + modName + "\"\n");
     return modRoot;
 }
+static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath) {
+    size_t bomFixed = 0, caseFixed = 0, filesScanned = 0;
+    if (fs::exists(modsDir)) {
+        for (const auto& entry : fs::recursive_directory_iterator(modsDir)) {
+            if (!entry.is_regular_file()) continue;
+            std::string ext = entry.path().extension().string();
+            if (ext != ".lua" && ext != ".yaml" && ext != ".yml" && ext != ".omwscripts") continue;
+            filesScanned++;
+            std::ifstream f(entry.path(), std::ios::binary);
+            std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+            f.close();
+            bool dirty = false;
+            if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) {
+                raw.erase(0, 3);
+                bomFixed++;
+                dirty = true;
+            }
+            if (ext == ".lua") {
+                std::string fixed = std::regex_replace(raw, std::regex(R"RX(\bOn(Update|KeyPress|Save|Load|Active|Inactive)\b)RX"), "on$1");
+                if (fixed != raw) { raw = fixed; caseFixed++; dirty = true; }
+            }
+            if (dirty) WriteTextFile(entry.path(), raw);
+        }
+    }
+    size_t cfgDedup = 0;
+    if (fs::exists(cfgPath)) {
+        std::ifstream cf(cfgPath, std::ios::binary);
+        std::vector<std::string> lines;
+        std::unordered_set<std::string> seenData, seenContent;
+        std::string line;
+        while (std::getline(cf, line)) {
+            std::string t = Trim(line);
+            if (t.rfind("data=", 0) == 0) {
+                if (!seenData.insert(t).second) { cfgDedup++; continue; }
+            } else if (t.rfind("content=", 0) == 0) {
+                if (!seenContent.insert(t).second) { cfgDedup++; continue; }
+            }
+            lines.push_back(line);
+        }
+        cf.close();
+        if (cfgDedup > 0) {
+            fs::copy_file(cfgPath, cfgPath.string() + ".bak", fs::copy_options::overwrite_existing);
+            std::string outCfg;
+            for (const auto& l : lines) outCfg += l + "\n";
+            WriteTextFile(cfgPath, outCfg);
+        }
+    }
+    std::puts(("[DOCTOR] Scanned " + std::to_string(filesScanned) + " mod files | BOMs stripped: " + std::to_string(bomFixed) + " | Handler casing fixed: " + std::to_string(caseFixed) + " | CFG duplicates removed: " + std::to_string(cfgDedup)).c_str());
+}
 int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.6 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.7 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -524,7 +573,10 @@ on key("G"):
             fs::path src = argv[2];
             fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
             fs::path outRoot = BuildChitFile(src, mods);
-            std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());
+            std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());        } else if (a1 == "doctor") {
+            fs::path mods = (argc >= 3) ? fs::path(argv[2]) : defaultMods;
+            fs::path cfg = (argc >= 4) ? fs::path(argv[3]) : fs::path(R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)");
+            RunChitDoctor(mods, cfg);
         } else if (a1 == "watch") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
             fs::path src = fs::weakly_canonical(argv[2]);
