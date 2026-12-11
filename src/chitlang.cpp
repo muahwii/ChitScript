@@ -1458,6 +1458,51 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath) {
     }
     std::puts(("[DOCTOR] Scanned " + std::to_string(filesScanned) + " mod files | BOMs stripped: " + std::to_string(bomFixed) + " | Handler casing fixed: " + std::to_string(caseFixed) + " | CFG duplicates removed: " + std::to_string(cfgDedup)).c_str());
 }
+static bool RunLuaRuntimeHarness(const fs::path& modRoot, std::string& errOut) {
+    std::string modN = modRoot.filename().string();
+    fs::path pLua = modRoot / "scripts" / modN / "player.lua";
+    if (!fs::exists(pLua)) { errOut = "Missing player.lua"; return false; }
+
+    fs::path harness = fs::temp_directory_path() / "chit_omw_sandbox.lua";
+    std::string sb =
+        "local dummyVec; dummyVec = setmetatable({ x=0, y=0, z=0, length=function() return 100 end, dot=function() return 1 end, cross=function() return dummyVec end }, {\n"
+        "  __add=function() return dummyVec end, __sub=function() return dummyVec end, __mul=function() return dummyVec end, __div=function() return dummyVec end\n"
+        "})\n"
+        "local dummyObj; dummyObj = setmetatable({ id='obj_1', recordId='mock_rec', position=dummyVec, cell={name='Balmora', isExterior=true}, rotation={getYaw=function() return 0 end, getPitch=function() return 0 end}, isValid=function() return true end, sendEvent=function() end, teleport=function() end, setScale=function() end }, { __index=function() return function() return dummyObj end end })\n"
+        "local statObj = setmetatable({ current=50, base=100, modified=50 }, { __index=function() return function() return { current=50, base=100, modified=50, magnitude=0 } end end })\n"
+        "package.preload['openmw.core'] = function() return { getRealTime=function() return 10 end, getSimulationTime=function() return 10 end, getGameTime=function() return 43200 end, sendGlobalEvent=function() end, weather={getCurrent=function() return 'clear' end, changeWeather=function() end} } end\n"
+        "package.preload['openmw.self'] = function() return { id='player_1', object=dummyObj, position=dummyVec, cell={name='Balmora', isExterior=true}, rotation={getYaw=function() return 0 end, getPitch=function() return 0 end}, controls={sneak=false, run=true, use=0, jump=false, movement=0, sideMovement=0} } end\n"
+        "package.preload['openmw.types'] = function() return setmetatable({ Actor={ objectIsInstance=function() return true end, STANCE={Weapon=1,Spell=2}, EQUIPMENT_SLOT={CarriedRight=1,CarriedLeft=2,Helmet=3,Cuirass=4,Greaves=5,Boots=6,LeftPauldron=7,RightPauldron=8,LeftGauntlet=9,RightGauntlet=10,Shirt=11,Pants=12,Skirt=13,Robe=14,LeftRing=15,RightRing=16,Amulet=17,Belt=18}, stats={ dynamic={health=function() return statObj end, magicka=function() return statObj end, fatigue=function() return statObj end}, level=function() return statObj end, attributes=setmetatable({},{__index=function() return function() return statObj end end}) }, inventory=function() return { countOf=function() return 10 end, find=function() return dummyObj end, getAll=function() return {} end } end, getEquipment=function() return {} end, setEquipment=function() end, getStance=function() return 1 end, spells=function() return { add=function() end, remove=function() end } end, activeEffects=function() return { getEffect=function() return {magnitude=0} end } end }, NPC={ objectIsInstance=function() return true end, stats={ skills=setmetatable({},{__index=function() return function() return statObj end end}) }, getFactionRank=function() return 1 end, getFactionReputation=function() return 10 end, joinFaction=function() end, modFactionRank=function() end }, Creature={ objectIsInstance=function() return false end }, Player={ quests=function() return setmetatable({},{__index=function() return {stage=10,finished=false,addJournalEntry=function() end} end}) end, addTopic=function() end, setCrimeLevel=function() end, getCrimeLevel=function() return 0 end }, Weapon={}, Armor={}, Potion={}, Book={} }, { __index=function() return {} end }) end\n"
+        "package.preload['openmw.nearby'] = function() return { actors={dummyObj}, castRay=function() return {hit=true, hitPos=dummyVec, hitObject=dummyObj, hitNormal=dummyVec} end, castRenderingRay=function() return {hit=true, hitPos=dummyVec, hitObject=dummyObj, hitNormal=dummyVec} end } end\n"
+        "package.preload['openmw.camera'] = function() return { getPosition=function() return dummyVec end, viewportToWorldVector=function() return dummyVec end, getYaw=function() return 0 end, getPitch=function() return 0 end, getFieldOfView=function() return 75 end } end\n"
+        "package.preload['openmw.util'] = function() return { vector2=function(x,y) return {x=x,y=y} end, vector3=function(x,y,z) return dummyVec end, color={rgb=function() return {} end, rgba=function() return {} end} } end\n"
+        "package.preload['openmw.ui'] = function() return { showMessage=function() end, create=function() return {destroy=function() end} end, content=function(t) return t end, texture=function() return {} end, TYPE={Text=1,Image=2}, layers={} } end\n"
+        "package.preload['openmw.input'] = function() return { KEY=setmetatable({},{__index=function(_,k) return k end}) } end\n"
+        "package.preload['openmw.interfaces'] = function() return { OpenMWNative={ getRealFps=function() return 120 end, sendCommand=function() end, rumble=function() end, hitstop=function() end, showOverlayBanner=function() end }, UI={ setHudVisibility=function() end } } end\n"
+        "package.preload['openmw.async'] = function() return { newUnsavableSimulationTimer=function(_, fn) if fn then fn() end end } end\n"
+        "package.preload['openmw.ambient'] = function() return { playSound=function() end, streamMusic=function() end, stopMusic=function() end } end\n"
+        "package.preload['openmw.postprocessing'] = function() return { load=function() return {enable=function() end, disable=function() end, setFloat=function() end} end } end\n"
+        "local mod = dofile([[" + pLua.string() + "]])\n"
+        "if type(mod) ~= 'table' or type(mod.engineHandlers) ~= 'table' then error('Invalid mod return table') end\n"
+        "if mod.engineHandlers.onInit then mod.engineHandlers.onInit() end\n"
+        "if mod.engineHandlers.onUpdate then mod.engineHandlers.onUpdate(0.016) end\n"
+        "if mod.engineHandlers.onKeyPress then mod.engineHandlers.onKeyPress({code='F1', symbol=''}) end\n"
+        "if mod.engineHandlers.onMouseButtonPress then mod.engineHandlers.onMouseButtonPress(1) end\n"
+        "if mod.eventHandlers and mod.eventHandlers.Hit then mod.eventHandlers.Hit({attacker=dummyObj, target=dummyObj, damage={health=25}}) end\n";
+    WriteTextFile(harness, sb);
+
+    std::string luajit = R"(C:\OpenMW 0.51.0\lua51.dll)";
+    if (std::system("where luajit >nul 2>&1") == 0) {
+        std::string cmd = "luajit \"" + harness.string() + "\" >nul 2>&1";
+        if (std::system(cmd.c_str()) != 0) { errOut = "LuaJIT runtime execution error in emitted player.lua"; return false; }
+    } else if (std::system("where lua >nul 2>&1") == 0) {
+        std::string cmd = "lua \"" + harness.string() + "\" >nul 2>&1";
+        if (std::system(cmd.c_str()) != 0) { errOut = "Lua runtime execution error in emitted player.lua"; return false; }
+    }
+    (void)luajit;
+    return true;
+}
+
 struct ValidationIssue {
     std::string category;
     int lineNo;
@@ -1562,6 +1607,7 @@ static std::vector<ValidationIssue> ValidateChitFile(const fs::path& src) {
         std::string modN = modRoot.filename().string();
         fs::path pLua = modRoot / "scripts" / modN / "player.lua";
         fs::path omwFile = modRoot / (modN + ".omwscripts");
+        std::string rtErr; if (!RunLuaRuntimeHarness(modRoot, rtErr)) { issues.push_back({"COMPILE_FAIL", 0, rtErr}); }
         if (!fs::exists(pLua) || !fs::exists(omwFile)) {
             issues.push_back({"COMPILE_FAIL", 0, "Missing emitted player.lua or .omwscripts output"});
         } else {
@@ -1585,7 +1631,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v7.1.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v7.2.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
