@@ -1,4 +1,4 @@
-name: Release ChitLang Win64
+name: Release ChitLang & ChitScript Win64 (Pure C++20)
 
 on:
   push:
@@ -16,25 +16,28 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compile chitlang.exe (C++20 static)
+      - name: Compile chitlang.exe & ChitScript.exe (C++20 static)
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -s -static src/chitlang.cpp -o dist/chitlang.exe
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -mwindows -s -static src/chitscript_gui.cpp -lcomctl32 -lcomdlg32 -o dist/ChitScript.exe
 
       - name: Smoke-test chitlang.exe
         shell: pwsh
         run: |
           ./dist/chitlang.exe -h
+          ./dist/chitlang.exe lint examples_kinetic_feel.chit
           ./dist/chitlang.exe audit examples_kinetic_feel.chit
 
       - name: Package release archive & SHA256SUMS
         shell: pwsh
         run: |
-          $tag = if ($env:GITHUB_REF_NAME -match '^v') { $env:GITHUB_REF_NAME } else { 'v2.9.0' }
+          $tag = if ($env:GITHUB_REF_NAME -match '^v') { $env:GITHUB_REF_NAME } else { 'v2.11.0' }
           $stage = "release_stage/ChitLang-$tag-win64"
           New-Item -ItemType Directory -Force -Path "$stage/examples", "$stage/editors" | Out-Null
           Copy-Item dist/chitlang.exe "$stage/chitlang.exe"
+          Copy-Item dist/ChitScript.exe "$stage/ChitScript.exe"
           Copy-Item examples_kinetic_feel.chit "$stage/examples/examples_kinetic_feel.chit"
           Copy-Item editors/chitlang-vscode "$stage/editors/chitlang-vscode" -Recurse
           Copy-Item README.md, CHANGELOG.md, LICENSE "$stage/" -ErrorAction SilentlyContinue
