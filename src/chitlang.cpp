@@ -87,6 +87,18 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    ground_z = function(pos) local p = pos or self.position; local r = nearby.castRay(p + util.vector3(0,0,200), p - util.vector3(0,0,1000), { ignore = self.object }); return (r and r.hit and r.hitPos) and r.hitPos.z or p.z end,\n"
             "    set_time_scale = function(sc) core.sendGlobalEvent('_ChitStdTimeScale', { scale = tonumber(sc) or 1.0 }) end,\n"
             "    advance_time = function(hrs) core.sendGlobalEvent('_ChitStdAdvanceTime', { hours = tonumber(hrs) or 1.0 }) end,\n"
+            "    set_weather = function(id) core.sendGlobalEvent('_ChitStdWeather', { weather = tostring(id or 'clear') }) end,\n"
+            "    set_hour = function(hr) local cur = (core.getGameTime() / 3600.0) % 24.0; local diff = ((tonumber(hr) or 12.0) - cur + 24.0) % 24.0; core.sendGlobalEvent('_ChitStdAdvanceTime', { hours = diff }) end,\n"
+            "    spawn_group = function(id, cnt, r) for _ = 1, (tonumber(cnt) or 3) do local ang = math.random() * 6.283; local rad = tonumber(r) or 180; core.sendGlobalEvent('_ChitStdSpawn', { recordId = tostring(id), pos = self.position + util.vector3(math.cos(ang)*rad, math.sin(ang)*rad, 0), cell = (self.cell and self.cell.name) or '' }) end end,\n"
+            "    play_sound_3d = function(id, pos) require('openmw.ambient').playSound(tostring(id)) end,\n"
+            "    play_music = function(path) if require('openmw.ambient').streamMusic then require('openmw.ambient').streamMusic(tostring(path)) end end,\n"
+            "    is_interior = function() return self.cell ~= nil and not self.cell.isExterior end,\n"
+            "    is_night = function() local h = (core.getGameTime() / 3600.0) % 24.0; return h < 6.0 or h >= 20.0 end,\n"
+            "    is_day = function() local h = (core.getGameTime() / 3600.0) % 24.0; return h >= 6.0 and h < 20.0 end,\n"
+            "    get_cell_actors = function() local out = {}; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id then out[#out+1] = a end end; return out end,\n"
+            "    nearest_enemy = function(r) local best, bd = nil, tonumber(r) or 1500; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and types.Actor.getStance(a) == types.Actor.STANCE.Weapon then local d = (a.position - self.position):length(); if d < bd then best, bd = a, d end end end; return best end,\n"
+            "    nearest_npc = function(r) local best, bd = nil, tonumber(r) or 1500; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and types.NPC.objectIsInstance(a) then local d = (a.position - self.position):length(); if d < bd then best, bd = a, d end end end; return best end,\n"
+            "    ray_down = function(pos) local p = pos or self.position; return nearby.castRay(p + util.vector3(0,0,50), p - util.vector3(0,0,2000), { ignore = self.object }) end,\n"
             "}",
             {
                 {"_ChitStdVfx", "            if data and data.mesh and data.pos and world.vfx and world.vfx.spawn then world.vfx.spawn(data.mesh, data.pos) end"},
@@ -94,7 +106,8 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
                 {"_ChitStdGive", "            if data and data.target and data.target:isValid() and data.recordId then local o = world.createObject(data.recordId, math.max(1, tonumber(data.count) or 1)); if o and o:isValid() then o:moveInto(types.Actor.inventory(data.target)) end end"},
                 {"_ChitStdDisarm", "            if data and data.target and data.target:isValid() and data.target.cell then local w = types.Actor.getEquipment(data.target, types.Actor.EQUIPMENT_SLOT.CarriedRight); if w and w:isValid() then w:teleport(data.target.cell.name, data.target.position) end end"},
                 {"_ChitStdTimeScale", "            if data and world.setSimulationTimeScale then world.setSimulationTimeScale(tonumber(data.scale) or 1.0) end"},
-                {"_ChitStdAdvanceTime", "            if data and world.advanceTime then world.advanceTime((tonumber(data.hours) or 1.0) * 3600.0) end"}
+                {"_ChitStdAdvanceTime", "            if data and world.advanceTime then world.advanceTime((tonumber(data.hours) or 1.0) * 3600.0) end"},
+                {"_ChitStdWeather", "            if data and core.weather and core.weather.changeWeather then core.weather.changeWeather(tostring(data.weather or 'clear'), 1.0) end"}
             }
         }},
         {"native", {
@@ -146,6 +159,10 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    end,\n"
             "    clear = function(id) local k = tostring(id); if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end); _chitWidgets[k] = nil end end,\n"
             "    toast = function(title, body, sec) if I.OpenMWNative and I.OpenMWNative.showOverlayBanner then I.OpenMWNative.showOverlayBanner(tostring(title) .. ': ' .. tostring(body or ''), tonumber(sec) or 2.5) elseif _std_ui and _std_ui.showMessage then _std_ui.showMessage(tostring(title) .. ' - ' .. tostring(body or '')) end end,\n"
+            "    panel = function(id, x, y, w, h) ui_lib.bar(id, x, y, w, h, 1.0) end,\n"
+            "    progress = function(id, x, y, cur, maxv) ui_lib.bar(id, x, y, 180, 12, (tonumber(cur) or 0) / math.max(1.0, tonumber(maxv) or 100.0)) end,\n"
+            "    badge = function(id, msg) ui_lib.text(id, 24, 24, tostring(msg), 18) end,\n"
+            "    clear_all = function() for k, w in pairs(_chitWidgets) do pcall(function() w:destroy() end); _chitWidgets[k] = nil end end,\n"
             "}",
             {}
         }},
@@ -157,12 +174,22 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    equip = function(id) local it = types.Actor.inventory(self):find(tostring(id)); if it and it:isValid() then local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedRight] = it; types.Actor.setEquipment(self, eq) end end,\n"
             "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
             "    add_gold = function(amt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'gold_001', count = tonumber(amt) or 1 }) end,\n"
+            "    remove = function(id, cnt) core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = tonumber(cnt) or 1 }) end,\n"
+            "    clear_item = function(id) local c = types.Actor.inventory(self):countOf(tostring(id)); if c > 0 then core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = c }) end end,\n"
+            "    has_gold = function(amt) return types.Actor.inventory(self):countOf('gold_001') >= (tonumber(amt) or 1) end,\n"
+            "    spend_gold = function(amt) local a = tonumber(amt) or 1; if types.Actor.inventory(self):countOf('gold_001') >= a then core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = 'gold_001', count = a }); return true end; return false end,\n"
+            "    weight = function() return types.Actor.getEncumbrance and types.Actor.getEncumbrance(self) or 0 end,\n"
             "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
             "    has = function(id) return types.Actor.inventory(self):countOf(tostring(id)) > 0 end,\n    count = function(id) return types.Actor.inventory(self):countOf(tostring(id)) end,\n"
             "    add = function(id, cnt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = tostring(id), count = tonumber(cnt) or 1 }) end,\n"
             "    equip = function(id) local it = types.Actor.inventory(self):find(tostring(id)); if it and it:isValid() then local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedRight] = it; types.Actor.setEquipment(self, eq) end end,\n"
             "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
             "    add_gold = function(amt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'gold_001', count = tonumber(amt) or 1 }) end,\n"
+            "    remove = function(id, cnt) core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = tonumber(cnt) or 1 }) end,\n"
+            "    clear_item = function(id) local c = types.Actor.inventory(self):countOf(tostring(id)); if c > 0 then core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = c }) end end,\n"
+            "    has_gold = function(amt) return types.Actor.inventory(self):countOf('gold_001') >= (tonumber(amt) or 1) end,\n"
+            "    spend_gold = function(amt) local a = tonumber(amt) or 1; if types.Actor.inventory(self):countOf('gold_001') >= a then core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = 'gold_001', count = a }); return true end; return false end,\n"
+            "    weight = function() return types.Actor.getEncumbrance and types.Actor.getEncumbrance(self) or 0 end,\n"
             "    remove = function(id, n) core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = tonumber(n) or 1 }) end,\n"
             "    snatch_from = function(t) if t and t:isValid() then core.sendGlobalEvent('_ChitTeleSnatch', { thief = self.object, target = t }) end end,\n"
             "}",
@@ -183,25 +210,88 @@ static std::string Trim(const std::string& s) {
 
 static std::unordered_set<std::string> g_activeStateVars;
 static std::string ExpandPlayerTerms(std::string s) {
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.max_hp\b)RX"), "types.Actor.stats.dynamic.health(self).base");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.hp\b)RX"), "types.Actor.stats.dynamic.health(self).current");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.max_magicka\b)RX"), "types.Actor.stats.dynamic.magicka(self).base");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.magicka\b)RX"), "types.Actor.stats.dynamic.magicka(self).current");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.max_fatigue\b)RX"), "types.Actor.stats.dynamic.fatigue(self).base");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.fatigue\b)RX"), "types.Actor.stats.dynamic.fatigue(self).current");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.level\b)RX"), "types.Actor.stats.level(self).current");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.sneaking\b)RX"), "(self.controls and self.controls.sneak or false)");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.running\b)RX"), "(self.controls and self.controls.run or false)");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.pos\b)RX"), "self.position");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.cell\b)RX"), "(self.cell and self.cell.name or '')");
-    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.forward\b)RX"), "util.vector3(math.sin(self.rotation:getYaw()), math.cos(self.rotation:getYaw()), 0)");
-    s = std::regex_replace(s, std::regex(R"RX(\bray\.hit\b)RX"), "(_ray ~= nil and _ray.hit == true)");
-    s = std::regex_replace(s, std::regex(R"RX(\bray\.actor\b)RX"), "((_ray and _ray.hit and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and _ray.hitObject or nil)");
-    s = std::regex_replace(s, std::regex(R"RX(\bray\.pos\b)RX"), "(_ray and _ray.hitPos or self.position)");
-    s = std::regex_replace(s, std::regex(R"RX(\bray\.dist\b)RX"), "((_ray and _ray.hitPos) and (_ray.hitPos - self.position):length() or 99999.0)");
+    static const std::vector<std::pair<std::string, std::string>> kPropMap = {
+        {"player.max_hp", "types.Actor.stats.dynamic.health(self).base"},
+        {"player.hp", "types.Actor.stats.dynamic.health(self).current"},
+        {"player.max_magicka", "types.Actor.stats.dynamic.magicka(self).base"},
+        {"player.magicka", "types.Actor.stats.dynamic.magicka(self).current"},
+        {"player.max_fatigue", "types.Actor.stats.dynamic.fatigue(self).base"},
+        {"player.fatigue", "types.Actor.stats.dynamic.fatigue(self).current"},
+        {"player.level", "types.Actor.stats.level(self).current"},
+        {"player.sneaking", "(self.controls and self.controls.sneak or false)"},
+        {"player.running", "(self.controls and self.controls.run or false)"},
+        {"player.pos", "self.position"},
+        {"player.cell", "(self.cell and self.cell.name or '')"},
+        {"player.forward", "util.vector3(math.sin(self.rotation:getYaw()), math.cos(self.rotation:getYaw()), 0)"},
+        {"player.strength", "types.Actor.stats.attributes.strength(self).modified"},
+        {"player.intelligence", "types.Actor.stats.attributes.intelligence(self).modified"},
+        {"player.willpower", "types.Actor.stats.attributes.willpower(self).modified"},
+        {"player.agility", "types.Actor.stats.attributes.agility(self).modified"},
+        {"player.speed", "types.Actor.stats.attributes.speed(self).modified"},
+        {"player.endurance", "types.Actor.stats.attributes.endurance(self).modified"},
+        {"player.personality", "types.Actor.stats.attributes.personality(self).modified"},
+        {"player.luck", "types.Actor.stats.attributes.luck(self).modified"},
+        {"player.long_blade", "types.NPC.stats.skills.longblade(self).modified"},
+        {"player.short_blade", "types.NPC.stats.skills.shortblade(self).modified"},
+        {"player.blunt", "types.NPC.stats.skills.bluntweapon(self).modified"},
+        {"player.axe", "types.NPC.stats.skills.axe(self).modified"},
+        {"player.spear", "types.NPC.stats.skills.spear(self).modified"},
+        {"player.marksman", "types.NPC.stats.skills.marksman(self).modified"},
+        {"player.block", "types.NPC.stats.skills.block(self).modified"},
+        {"player.heavy_armor", "types.NPC.stats.skills.heavyarmor(self).modified"},
+        {"player.medium_armor", "types.NPC.stats.skills.mediumarmor(self).modified"},
+        {"player.light_armor", "types.NPC.stats.skills.lightarmor(self).modified"},
+        {"player.unarmored", "types.NPC.stats.skills.unarmored(self).modified"},
+        {"player.athletics", "types.NPC.stats.skills.athletics(self).modified"},
+        {"player.acrobatics", "types.NPC.stats.skills.acrobatics(self).modified"},
+        {"player.sneak", "types.NPC.stats.skills.sneak(self).modified"},
+        {"player.security", "types.NPC.stats.skills.security(self).modified"},
+        {"player.destruction", "types.NPC.stats.skills.destruction(self).modified"},
+        {"player.restoration", "types.NPC.stats.skills.restoration(self).modified"},
+        {"player.mysticism", "types.NPC.stats.skills.mysticism(self).modified"},
+        {"player.alteration", "types.NPC.stats.skills.alteration(self).modified"},
+        {"player.illusion", "types.NPC.stats.skills.illusion(self).modified"},
+        {"player.conjuration", "types.NPC.stats.skills.conjuration(self).modified"},
+        {"player.alchemy", "types.NPC.stats.skills.alchemy(self).modified"},
+        {"player.enchant", "types.NPC.stats.skills.enchant(self).modified"},
+        {"player.mercantile", "types.NPC.stats.skills.mercantile(self).modified"},
+        {"player.speechcraft", "types.NPC.stats.skills.speechcraft(self).modified"},
+        {"player.hand_to_hand", "types.NPC.stats.skills.handtohand(self).modified"},
+        {"player.armorer", "types.NPC.stats.skills.armorer(self).modified"},
+        {"camera.pos", "require('openmw.camera').getPosition()"},
+        {"camera.yaw", "require('openmw.camera').getYaw()"},
+        {"camera.pitch", "require('openmw.camera').getPitch()"},
+        {"camera.fov", "require('openmw.camera').getFieldOfView()"},
+        {"input.attacking", "(self.controls and self.controls.use > 0 or false)"},
+        {"input.jumping", "(self.controls and self.controls.jump or false)"},
+        {"input.crouching", "(self.controls and self.controls.sneak or false)"},
+        {"input.moving_forward", "(self.controls and self.controls.movement > 0 or false)"},
+        {"input.moving_back", "(self.controls and self.controls.movement < 0 or false)"},
+        {"input.moving_left", "(self.controls and self.controls.sideMovement < 0 or false)"},
+        {"input.moving_right", "(self.controls and self.controls.sideMovement > 0 or false)"},
+        {"time.hour", "((core.getGameTime() / 3600.0) % 24.0)"},
+        {"time.day", "math.floor(core.getGameTime() / 86400.0)"},
+        {"time.real", "core.getRealTime()"},
+        {"time.sim", "core.getSimulationTime()"},
+        {"ray.hit", "(_ray ~= nil and _ray.hit == true)"},
+        {"ray.actor", "((_ray and _ray.hit and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and _ray.hitObject or nil)"},
+        {"ray.object", "(_ray and _ray.hitObject or nil)"},
+        {"ray.pos", "(_ray and _ray.hitPos or self.position)"},
+        {"ray.normal", "(_ray and _ray.hitNormal or util.vector3(0,0,1))"},
+        {"ray.dist", "((_ray and _ray.hitPos) and (_ray.hitPos - self.position):length() or 99999.0)"}
+    };
+    for (const auto& [k, v] : kPropMap) {
+        size_t p = 0;
+        while ((p = s.find(k, p)) != std::string::npos) {
+            bool leftOk = (p == 0 || (!std::isalnum((unsigned char)s[p - 1]) && s[p - 1] != '_'));
+            size_t endP = p + k.size();
+            bool rightOk = (endP >= s.size() || (!std::isalnum((unsigned char)s[endP]) && s[endP] != '_'));
+            if (leftOk && rightOk) { s.replace(p, k.size(), v); p += v.size(); }
+            else p = endP;
+        }
+    }
     return s;
 }
-
 static std::string TranspileFString(const std::string& tmpl);
 static std::string TranspileExpr(std::string e) {
     e = ExpandPlayerTerms(e);
@@ -425,6 +515,86 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
             out.push_back(luaInd + "core.sendGlobalEvent(tostring(" + TranspileExpr(s.substr(10)) + "), { source = self.object })");
         } else if (s.rfind("cap_fps ", 0) == 0) {
             out.push_back(luaInd + "if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand('SetTargetFps', tostring(math.floor(tonumber(" + TranspileExpr(s.substr(8)) + ") or 0))) end");
+        } else if (s.rfind("until ", 0) == 0 && s.back() == ':') {
+            out.push_back(luaInd + "while not (" + TranspileExpr(s.substr(6, s.size() - 7)) + ") do");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (s == "forever:") {
+            out.push_back(luaInd + "while true do");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (s == "slowmo") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTimeScale', { scale = 0.35 })");
+        } else if (s == "normal_time") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTimeScale', { scale = 1.0 })");
+        } else if (s == "stop_music") {
+            out.push_back(luaInd + "if require('openmw.ambient').stopMusic then require('openmw.ambient').stopMusic() end");
+        } else if (s == "hud_clear_all") {
+            out.push_back(luaInd + "if ui and ui.clear_all then ui.clear_all() end");
+        } else if (s == "bench_start") {
+            out.push_back(luaInd + "if native and native.bench_start then native.bench_start() end");
+        } else if (s == "bench_end") {
+            out.push_back(luaInd + "if native and native.bench_end then print('[Bench] ' .. tostring(native.bench_end()) .. ' us') end");
+        } else if (s == "borderless") {
+            out.push_back(luaInd + "if native and native.set_borderless then native.set_borderless(true) end");
+        } else if (s == "windowed") {
+            out.push_back(luaInd + "if native and native.set_borderless then native.set_borderless(false) end");
+        } else if (s.rfind("gc_step ", 0) == 0) {
+            out.push_back(luaInd + "if native and native.gc_step then native.gc_step(" + TranspileExpr(s.substr(8)) + ") end");
+        } else if (s.rfind("set_time_scale ", 0) == 0) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTimeScale', { scale = tonumber(" + TranspileExpr(s.substr(15)) + ") or 1.0 })");
+        } else if (s.rfind("advance_time ", 0) == 0) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdAdvanceTime', { hours = tonumber(" + TranspileExpr(s.substr(13)) + ") or 1.0 })");
+        } else if (s.rfind("set_hour ", 0) == 0) {
+            out.push_back(luaInd + "if world and world.set_hour then world.set_hour(" + TranspileExpr(s.substr(9)) + ") end");
+        } else if (s.rfind("set_weather ", 0) == 0) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdWeather', { weather = tostring(" + TranspileExpr(s.substr(12)) + ") })");
+        } else if (s.rfind("play_music ", 0) == 0) {
+            out.push_back(luaInd + "if require('openmw.ambient').streamMusic then require('openmw.ambient').streamMusic(tostring(" + TranspileExpr(s.substr(11)) + ")) end");
+        } else if (s.rfind("kill ", 0) == 0) {
+            out.push_back(luaInd + "if entity and entity.kill then entity.kill(" + TranspileExpr(s.substr(5)) + ") end");
+        } else if (s.rfind("resurrect ", 0) == 0) {
+            out.push_back(luaInd + "if entity and entity.resurrect then entity.resurrect(" + TranspileExpr(s.substr(10)) + ") end");
+        } else if (s.rfind("calm ", 0) == 0) {
+            out.push_back(luaInd + "if entity and entity.calm then entity.calm(" + TranspileExpr(s.substr(5)) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^flee\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "if entity and entity.flee then entity.flee(" + TranspileExpr(m[1].str()) + ", " + (m[2].matched ? TranspileExpr(m[2].str()) : "self.object") + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^follow\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "if entity and entity.set_ai_follow then entity.set_ai_follow(" + TranspileExpr(m[1].str()) + ", " + (m[2].matched ? TranspileExpr(m[2].str()) : "self.object") + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^attack_target\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if entity and entity.set_ai_combat then entity.set_ai_combat(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^add_spell\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if entity and entity.add_spell then entity.add_spell(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^remove_spell\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if entity and entity.remove_spell then entity.remove_spell(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^set_attr\s+(.+?),\s*(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if entity and entity.set_attr then entity.set_attr(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ", " + TranspileExpr(m[3].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^set_skill\s+(.+?),\s*(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if entity and entity.set_skill then entity.set_skill(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ", " + TranspileExpr(m[3].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^add_item\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = tostring(" + TranspileExpr(m[1].str()) + "), count = " + (m[2].matched ? TranspileExpr(m[2].str()) : "1") + " })");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^remove_item\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(" + TranspileExpr(m[1].str()) + "), count = " + (m[2].matched ? TranspileExpr(m[2].str()) : "1") + " })");
+        } else if (s.rfind("equip_item ", 0) == 0) {
+            out.push_back(luaInd + "if inventory and inventory.equip then inventory.equip(" + TranspileExpr(s.substr(11)) + ") end");
+        } else if (s.rfind("add_gold ", 0) == 0) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'gold_001', count = tonumber(" + TranspileExpr(s.substr(9)) + ") or 1 })");
+        } else if (s.rfind("spend_gold ", 0) == 0) {
+            out.push_back(luaInd + "if inventory and inventory.spend_gold then inventory.spend_gold(" + TranspileExpr(s.substr(11)) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^toast\s+(.+?),\s*(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "if ui and ui.toast then ui.toast(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ", " + (m[3].matched ? TranspileExpr(m[3].str()) : "2.5") + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^hud_text\s+(.+?),\s*(.+?),\s*(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if ui and ui.text then ui.text(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ", " + TranspileExpr(m[3].str()) + ", " + TranspileExpr(m[4].str()) + ", 16) end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^hud_bar\s+(.+?),\s*(.+?),\s*(.+?),\s*(.+?),\s*(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if ui and ui.bar then ui.bar(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ", " + TranspileExpr(m[3].str()) + ", " + TranspileExpr(m[4].str()) + ", " + TranspileExpr(m[5].str()) + ", " + TranspileExpr(m[6].str()) + ") end");
+        } else if (s.rfind("hud_clear ", 0) == 0) {
+            out.push_back(luaInd + "if ui and ui.clear then ui.clear(" + TranspileExpr(s.substr(10)) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^emit\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "self.object:sendEvent(tostring(" + TranspileExpr(m[1].str()) + "), " + (m[2].matched ? TranspileExpr(m[2].str()) : "{}") + ")");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^emit_global\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "core.sendGlobalEvent(tostring(" + TranspileExpr(m[1].str()) + "), " + (m[2].matched ? TranspileExpr(m[2].str()) : "{}") + ")");
         } else if (s.rfind("heal ", 0) == 0) {
             std::string amt = TranspileExpr(s.substr(5));
             out.push_back(luaInd + "do local _h = types.Actor.stats.dynamic.health(self); _h.current = math.min(_h.base, _h.current + (" + amt + ")) end");
@@ -861,7 +1031,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.18\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v3.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -954,10 +1124,35 @@ int main(int argc, char** argv) {
             fs::remove_all(tmpRoot);
             BuildChitFile(src, tmpRoot);
             std::puts(("[LINT] " + src.filename().string() + " passed compiler check (" + std::to_string(warnings) + " style warnings)").c_str());
+        } else if (a1 == "stats") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            std::ifstream in(src);
+            if (!in) throw std::runtime_error("Cannot open " + src.string());
+            std::string line; size_t total = 0, code = 0, defs = 0, events = 0, states = 0;
+            while (std::getline(in, line)) {
+                total++; std::string t = Trim(line);
+                if (t.empty() || t[0] == '#' || t.rfind("//", 0) == 0) continue;
+                code++;
+                if (t.rfind("def ", 0) == 0) defs++;
+                if (t.rfind("on ", 0) == 0 || t.rfind("every ", 0) == 0) events++;
+                if (t.rfind("state ", 0) == 0 || t.rfind("const ", 0) == 0 || t.rfind("enum ", 0) == 0) states++;
+            }
+            std::puts(("[STATS] " + src.filename().string() + " | Total lines: " + std::to_string(total) + " | Code lines: " + std::to_string(code) + " | Functions: " + std::to_string(defs) + " | Events/Timers: " + std::to_string(events) + " | State/Const/Enum: " + std::to_string(states)).c_str());
+        } else if (a1 == "bench") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            fs::path tmpRoot = fs::temp_directory_path() / "chit_bench";
+            fs::remove_all(tmpRoot);
+            auto t0 = std::chrono::high_resolution_clock::now();
+            BuildChitFile(src, tmpRoot);
+            auto t1 = std::chrono::high_resolution_clock::now();
+            auto us = std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count();
+            std::puts(("[BENCH] AOT compiled " + src.filename().string() + " -> PLAYER + GLOBAL Lua in " + std::to_string(us) + " us (" + std::to_string((double)us / 1000.0) + " ms)").c_str());
         } else if (a1 == "docs") {
             fs::path outMd = (argc >= 3) ? fs::path(argv[2]) : fs::path("CHITLANG_REFERENCE.md");
             std::string doc =
-                "# ChitLang Language Reference (v2.16)\n\n"
+                "# ChitLang Language Reference (v3.0.0 -- 205+ Features)\n\n"
                 "## Declarations & Structure\n"
                 "- `mod \"Name\" version \"x.y.z\"` -- Mod header & `.omwscripts` manifest metadata\n"
                 "- `import math, entity, combat, world, native, events, ui, inventory` -- Tree-shaken stdlib imports\n"

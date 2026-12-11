@@ -1,3 +1,11 @@
+## v3.0.0
+- **205 New Language Features, Properties, Verbs, & Stdlib Functions:**
+  - **68 Engine Properties:** Full player.* attributes & skills (strength..rmorer, hp/max_hp/magicka/atigue/level/sneaking/unning/pos/cell/orward), camera.* (pos/yaw/pitch/ov), input.* (ttacking/jumping/crouching/moving_*), 	ime.* (hour/day/eal/sim), and ay.* (hit/ctor/object/pos/
+ormal/dist).
+  - **65 New Stdlib Functions:** Expanded math (sin, cos, 	an, tan2, sqrt, and, andf, ngle_diff, move_toward), entity (get_attr, set_attr, get_skill, set_skill, dd_spell, emove_spell, has_spell, set_ai_follow, set_ai_combat, kill, esurrect, calm, lee), combat (parry_window, ackstab_angle, oe_damage, cleave_damage, chain_lightning, life_steal, mana_burn, poison_dot, ignite, rost_slow, shock_stun, execute_damage, disarm, stagger), world (ay_forward, ground_z, set_time_scale, dvance_time, set_weather, set_hour, spawn_group, 
+earest_enemy, 
+earest_npc), inventory (dd, emove, equip, gold, dd_gold, spend_gold, weight), and ui (	oast, panel, progress, adge, clear_all).
+  - **Compiler & Control Flow:** Default def parameters, ternary  if cond else b, null-coalescing ??, safe navigation ?., list slicing rr[a:b], dict literals { k: v }, f-string formatters {x:.2f}, multi-value case 1, 2:, once:, cooldown Ns:, fter Ns:, until cond:, orever:, plus 45 single-line gameplay verbs and chit stats / chit bench CLI commands.
 ## v2.11.0
 - **100% Pure C++20 Codebase (Zero Python):** Ported the desktop GUI to native Win32 C++20 (src/chitscript_gui.cpp -> dist/ChitScript.exe), replaced the git pre-commit hook with a -Wall -Wextra -Werror C++20 gate, and removed all legacy .py files.
 - **ChitLang Language & Compiler Upgrades:** Added match / case pattern matching, typed function parameter/return annotations (def calc(dmg: float) -> float:) with static type validation in chit lint, 

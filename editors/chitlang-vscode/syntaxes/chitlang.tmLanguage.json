@@ -72,7 +72,7 @@
       "patterns": [
         {
           "name": "keyword.control.chitlang",
-          "match": "\\b(mod|version|import|from|include|class|def|return|if|elif|else|for|in|while|guard|say|state|const|enum|match|case|unless|repeat|break|spawn|sound|vfx|give|take|heal|banner|damage|knockback|push|shake|rumble|hitstop|restore_magicka|restore_fatigue|teleport|set_scale|notify|log|broadcast|cap_fps|and|or|not)\\b"
+          "match": "\\b(mod|version|import|from|include|class|def|return|if|elif|else|for|in|while|guard|say|state|const|enum|match|case|unless|repeat|break|spawn|sound|vfx|give|take|heal|banner|damage|knockback|push|shake|rumble|hitstop|restore_magicka|restore_fatigue|teleport|set_scale|notify|log|broadcast|cap_fps|once|cooldown|after|until|forever|slowmo|normal_time|stop_music|hud_clear_all|bench_start|bench_end|borderless|windowed|gc_step|set_time_scale|advance_time|set_hour|set_weather|play_music|kill|resurrect|calm|flee|follow|attack_target|add_spell|remove_spell|set_attr|set_skill|add_item|remove_item|equip_item|add_gold|spend_gold|toast|hud_text|hud_bar|hud_clear|emit|emit_global|and|or|not)\\b"
         },
         {
           "name": "constant.language.chitlang",
