@@ -188,7 +188,7 @@ static std::string TranspileFString(const std::string& tmpl) {
     return res.empty() ? "\"\"" : res;
 }
 
-struct LineItem { int indent; std::string text; };
+struct LineItem { int indent; int lineNo; std::string text; };
 
 static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items, size_t& idx, int baseIndent, const std::string& luaInd, bool& usesRay, const std::unordered_set<std::string>& stateVars) {
     std::vector<std::string> out;
@@ -217,7 +217,15 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
             out.push_back(luaInd + "for _, " + m[1].str() + " in ipairs(" + TranspileExpr(m[2].str()) + ") do");
             auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
             out.insert(out.end(), b.begin(), b.end());
-            out.push_back(luaInd + "end");
+            out.push_back(luaInd + "end");        } else if (s == "raw_lua:") {
+            while (idx < items.size() && items[idx].indent > ind) {
+                out.push_back(luaInd + items[idx].text);
+                idx++;
+            }
+        } else if (s.rfind("lua(", 0) == 0 && s.back() == ')') {
+            std::string raw = Trim(s.substr(4, s.size() - 5));
+            if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') raw = raw.substr(1, raw.size() - 2);
+            out.push_back(luaInd + raw);
         } else if (s.rfind("say ", 0) == 0) {
             std::string raw = Trim(s.substr(4));
             if (raw.size() >= 2 && raw.front() == '"' && raw.back() == '"') raw = raw.substr(1, raw.size() - 2);
@@ -247,20 +255,33 @@ static void WriteTextFile(const fs::path& p, const std::string& content) {
     f.write(content.data(), (std::streamsize)content.size());
 }
 
-static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) {
+static void LoadChitLines(const fs::path& srcPath, std::vector<LineItem>& items, std::unordered_set<std::string>& seen) {
+    std::string canon = fs::weakly_canonical(srcPath).string();
+    if (!seen.insert(canon).second) return;
     std::ifstream in(srcPath);
     if (!in) throw std::runtime_error("Cannot open " + srcPath.string());
-    std::vector<LineItem> items;
     std::string line;
+    int lineNo = 0;
+    std::smatch m;
     while (std::getline(in, line)) {
+        lineNo++;
         std::string t = Trim(line);
         if (t.empty() || t[0] == '#' || t.rfind("//", 0) == 0) continue;
+        if (std::regex_match(t, m, std::regex(R"RX(^include\s+"([^"]+)"$)RX"))) {
+            LoadChitLines(srcPath.parent_path() / m[1].str(), items, seen);
+            continue;
+        }
         int ind = (int)(line.find_first_not_of(" \t"));
-        items.push_back({ind, t});
+        items.push_back({ind, lineNo, t});
     }
+}
+static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) {
+    std::vector<LineItem> items;
+    std::unordered_set<std::string> seenFiles;
+    LoadChitLines(srcPath, items, seenFiles);
 
     std::string modName = srcPath.stem().string(), version = "1.0.0";
-    std::vector<std::string> imports, topLocals, classLines, funcLines, frameBody;
+    std::vector<std::string> imports, topLocals, classLines, funcLines, frameBody; std::vector<std::tuple<std::string, std::string, std::vector<std::string>>> cppBlocks;
     std::vector<std::pair<std::string, std::string>> stateDefaults;
     std::unordered_set<std::string> stateVars;
     std::vector<std::pair<std::string, std::vector<std::string>>> keyHandlers, evHandlers, globalHandlers, timers;
@@ -310,7 +331,11 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
                         classLines.push_back("end");
                     }
                 }
-            }
+            }        } else if (std::regex_match(s, m, std::regex(R"RX(^cpp_native\s+([A-Za-z_]\w*)\(([^)]*)\):$)RX"))) {
+            std::string fn = m[1].str(), args = m[2].str();
+            std::vector<std::string> body;
+            while (i < items.size() && items[i].indent > ind) { body.push_back(items[i].text); i++; }
+            cppBlocks.push_back({fn, args, body});
         } else if (std::regex_match(s, m, std::regex(R"RX(^def\s+([A-Za-z_]\w*)\(([^)]*)\):$)RX"))) {
             std::string fn = m[1].str(), fa = m[2].str();
             auto fb = CompileStmts(items, i, ind + 1, "    ", usesRay, stateVars);
@@ -350,6 +375,32 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         if (im == "ui") stdBlocks.push_back("for _k, _v in pairs(ui_lib) do ui[_k] = _v end");
         for (const auto& gh : it->second.globalHandlers) {
             if (seenGh.insert(gh.first).second) globalHandlers.push_back({gh.first, {gh.second}});
+        }
+    }    if (!cppBlocks.empty()) {
+        std::string dllSrc = "#include <windows.h>\n#include <string>\n#include <cstdio>\n#include <cstdlib>\n"
+            "struct OpenMWPluginAPI { uint32_t abi; void(*Log)(const char*, ...); void(*Set)(const char*, const char*); const char*(*Get)(const char*); void(*RegCmd)(const char*, void(*)(const char*)); };\n"
+            "static const OpenMWPluginAPI* g_api = nullptr;\n";
+        std::string luaBridge = "local cpp = {\n";
+        for (const auto& [fn, args, body] : cppBlocks) {
+            dllSrc += "static std::string Impl_" + fn + "(" + args + ") {\n";
+            for (const auto& bl : body) dllSrc += "    " + bl + "\n";
+            dllSrc += "}\n";
+            dllSrc += "static void Cmd_" + fn + "(const char* raw) {\n    if (!g_api) return;\n    std::string res = Impl_" + fn + "(std::atof(raw ? raw : \"0\"));\n    g_api->Set(\"cpp_" + fn + "\", res.c_str());\n}\n";
+            luaBridge += "    " + fn + " = function(v) if I.OpenMWNative and I.OpenMWNative.sendPluginCommand then I.OpenMWNative.sendPluginCommand(\"CPP_" + fn + "\", tostring(v or 0)) end; return (I.OpenMWNative and I.OpenMWNative.getPluginValue) and I.OpenMWNative.getPluginValue(\"cpp_" + fn + "\") or \"\" end,\n";
+        }
+        luaBridge += "}\n";
+        topLocals.insert(topLocals.begin(), luaBridge);
+        dllSrc += "extern \"C\" __declspec(dllexport) bool OpenMWPlugin_Init(const OpenMWPluginAPI* api) {\n    g_api = api;\n";
+        for (const auto& [fn, args, body] : cppBlocks) dllSrc += "    if (g_api && g_api->RegCmd) g_api->RegCmd(\"CPP_" + fn + "\", &Cmd_" + fn + ");\n";
+        dllSrc += "    return true;\n}\n";
+        fs::path tmpCpp = fs::temp_directory_path() / (modName + "_Native.cpp");
+        WriteTextFile(tmpCpp, dllSrc);
+        for (const auto& plgDir : { fs::path(R"(C:\OpenMW 0.51.0\OpenMW_Plugins)"), fs::path(R"(C:\Morrowind Remastered\mods\OpenMW\OpenMW\OpenMW_Plugins)") }) {
+            if (fs::exists(plgDir)) {
+                fs::path outDll = plgDir / (modName + "_Native.dll");
+                std::string cmd = "x86_64-w64-mingw32-g++ -O3 -s -std=c++20 -shared \"" + tmpCpp.string() + "\" -o \"" + outDll.string() + "\"";
+                if (std::system(cmd.c_str()) != 0) throw std::runtime_error("Failed compiling inline cpp_native DLL: " + outDll.string());
+            }
         }
     }
 

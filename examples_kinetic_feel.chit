@@ -1,6 +1,11 @@
-mod "KineticFeel" version "2.2.0"
+mod "KineticFeel" version "2.5.0"
 import math, entity, combat, world, native, events, ui, inventory
 from combat import apply_damage, in_front
+
+cpp_native kinetic_impulse(double dmg):
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%.2f", dmg * 1.35 + 4.0);
+    return std::string(buf);
 
 class ComboMeter:
     def __init__(self, max_hits):
@@ -18,9 +23,11 @@ meter = ComboMeter.new(10)
 on hit(attacker, target, dmg):
     guard entity.is_alive(target) and dmg >= 15
     meter:register(dmg)
+    imp = cpp.kinetic_impulse(dmg)
     force = math.clamp(dmg / 40.0, 0.25, 1.0)
     native.rumble(force, 0.18)
     native.hitstop(45)
+    say "Impulse {imp}N @ {native.fps()} FPS"
 
 on key("G"):
     raycast(1200)
@@ -33,8 +40,6 @@ on key("H"):
     for e in enemies:
         apply_damage(e, 12)
     events.broadcast_near(600, "ChitShockwave", { power = 12 })
-    say "Frontal shockwave hit {len(enemies)} targets @ {native.fps()} FPS!"
-
-every 0.5s:
-    if player.hp_pct < 0.25:
-        native.rumble(0.35, 0.10)
+    raw_lua:
+        print("[KineticFeel] Shockwave fired via raw_lua block")
+    say "Frontal shockwave hit {len(enemies)} targets!"
