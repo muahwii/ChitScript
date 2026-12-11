@@ -150,6 +150,15 @@ def _open_live_openmw(parent, editor_widget=None):
         send_live_plugin_command("MEM_PEEK", f"{rv}|16")
     ttk.Button(mbar, text="Peek 16B", command=_peek_rva).pack(side="left")
     pe_lbl = ttk.Label(mbar, text="PE Entry: -- | Code: --", font=("Consolas", 9)); pe_lbl.pack(side="left", padx=12)
+    sbar = ttk.Frame(w, padding=(10, 2)); sbar.pack(fill="x")
+    ttk.Label(sbar, text="AOB Scan (sym|bytes):").pack(side="left")
+    aob_var = tk.StringVar(value="PlayerUpdate|48 89 5C 24 ? 57")
+    ttk.Entry(sbar, textvariable=aob_var, width=28, font=("Consolas", 9)).pack(side="left", padx=4)
+    ttk.Button(sbar, text="Scan AOB", command=lambda: send_live_plugin_command("SCAN_PATTERN", aob_var.get().strip())).pack(side="left")
+    ttk.Label(sbar, text="RVA Call (rva|sig|args):").pack(side="left", padx=(10, 0))
+    inv_var = tk.StringVar(value="1000|ii|1")
+    ttk.Entry(sbar, textvariable=inv_var, width=18, font=("Consolas", 9)).pack(side="left", padx=4)
+    ttk.Button(sbar, text="Invoke RVA", command=lambda: send_live_plugin_command("INVOKE_RVA", inv_var.get().strip())).pack(side="left")
     rbar = ttk.Frame(w, padding=(10, 2)); rbar.pack(fill="x")
     ttk.Label(rbar, text="Live Lua REPL:").pack(side="left")
     repl_var = tk.StringVar(value='return api.getCareerStats().kills .. " kills | Best: " .. api.getCareerStats().bestHit .. " DMG"')
@@ -491,7 +500,7 @@ def launch_app(def_mods: str, def_cfg: str):
     def _check_updates():
         status.set("Checking GitHub releases...")
         def _bg():
-            res = check_github_updates()
+            res = check_github_updates, watch_openmw_log_once()
             def _ui():
                 if res["error"] and not res["chitscript"]:
                     status.set(f"Update check offline: {res['error'][:60]}")
@@ -536,6 +545,19 @@ def launch_app(def_mods: str, def_cfg: str):
         if sp: Path(sp).write_text(format_vfs_matrix(sm, "md" if sp.endswith(".md") else "csv"), encoding="utf-8"); status.set(f"Exported {sm['total_overrides']} VFS overrides -> {Path(sp).name}")
     ttk.Button(d_grp, text="Export VFS Matrix...", command=_export_vfs).pack(side="left", padx=(0, 6))
     ttk.Button(d_grp, text="Inspect Savegames (.omwsave)", command=lambda: _run_tool("saves")).pack(side="left")
+    watch_var = tk.BooleanVar(value=False)
+    watch_off = [0]
+    def _poll_log():
+        if watch_var.get():
+            cp = Path(cfg_var.get()) if cfg_var.get().strip() else None
+            watch_off[0], hit = watch_openmw_log_once(cp, watch_off[0])
+            if hit:
+                fp_hit, ln_hit, msg_hit = hit
+                open_in_pad(fp_hit, ln_hit)
+                status.set(f"Live Log Error -> {Path(fp_hit).name}:{ln_hit} | {msg_hit[:65]}")
+        root.after(1500, _poll_log)
+    ttk.Checkbutton(d_grp, text="Watch openmw.log", variable=watch_var, command=lambda: watch_off.__setitem__(0, 0)).pack(side="left", padx=(6, 0))
+    root.after(1500, _poll_log)
     ttk.Button(d_grp, text="Batch Fix Preview...", command=lambda: _open_batch_preview(root, findings, cfg_var.get(), lambda n: (run_scan(), status.set(f"Applied {n} previewed fix(es)")))).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Auto-Fix All Safe Issues", command=lambda: (cnt := batch_auto_fix(findings, auto_fix_line, fix_master_order)) and (run_scan(), status.set(f"Auto-fixed {cnt} issue(s)"))).pack(side="left", padx=6)
     ttk.Button(d_grp, text="Fix All BOMs", command=lambda: (fixed := sum(1 for p in {Path(f.file_path) for f in findings if f.rule_id in ("CS010", "CS011", "CS014")} if strip_bom(p))) and (run_scan(), status.set(f"Fixed {fixed} BOM(s)"))).pack(side="left")
