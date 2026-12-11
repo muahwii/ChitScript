@@ -1,0 +1,17 @@
+mod "238_HudTelemetry_238" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_238 = 40
+
+on init:
+    log "238_HudTelemetry_238 (HudTelemetry) active in {player.cell}"
+
+on key("F11"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_238
+            stagger ray.actor, 1.0
+            toast "HudTelemetry", "238_HudTelemetry_238 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

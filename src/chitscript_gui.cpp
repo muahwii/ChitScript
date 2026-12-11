@@ -105,7 +105,7 @@ static void HighlightChitSyntax() {
     };
     static const std::unordered_set<std::string> natives = { "cpp_native", "raw_lua" };
     static const std::unordered_set<std::string> stdmods = {
-        "math", "entity", "combat", "world", "native", "events", "ui", "inventory", "cpp", "player", "ray", "camera", "input", "time", "target"
+        "math", "entity", "combat", "world", "native", "events", "ui", "inventory", "cpp", "player", "ray", "camera", "input", "time", "target", "shader", "ai", "magic", "alchemy"
     };
 
     LONG n = (LONG)clean.size();
@@ -306,7 +306,7 @@ static void UpdateCursorStatus() {
     SendMessageA(g_hCode, EM_EXGETSEL, 0, (LPARAM)&cr);
     LRESULT ln = SendMessageA(g_hCode, EM_EXLINEFROMCHAR, 0, (LPARAM)cr.cpMin);
     LRESULT lineStart = SendMessageA(g_hCode, EM_LINEINDEX, (WPARAM)ln, 0);
-    std::string st = "  Ln " + std::to_string((long)ln + 1) + ", Col " + std::to_string((long)(cr.cpMin - lineStart) + 1) + "   |   ChitLang v5.0.0 (Pure C++20)   |   Ctrl+S Save | Ctrl+F Find | Ctrl+L Lint | F5 Build & Launch";
+    std::string st = "  Ln " + std::to_string((long)ln + 1) + ", Col " + std::to_string((long)(cr.cpMin - lineStart) + 1) + "   |   ChitLang v6.0.0 (Pure C++20)   |   Ctrl+S Save | Ctrl+F Find | Ctrl+L Lint | F5 Build & Launch";
     SetWindowTextA(g_hStatus, st.c_str());
 }
 
@@ -428,7 +428,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hBtnAutofix, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             g_hCfg       = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
             g_hOmwLog    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
-            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v5.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
+            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v6.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
             g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
             SendMessageA(g_hBtnPack, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SendMessageA(g_hCfg, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
@@ -452,7 +452,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hCode, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hLog,  WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
 
-            AppendLog("ChitLang Studio v5.0.0 -- Native C++20 OpenMW Compiler & IDE");
+            AppendLog("ChitLang Studio v6.0.0 -- Native C++20 OpenMW Compiler & IDE");
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;
@@ -586,7 +586,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     wc.lpszClassName = "ChitScriptNativeGuiClass";
     RegisterClassExA(&wc);
 
-    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v5.0.0 -- Native C++20 OpenMW Studio (Dark IDE)",
+    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v6.0.0 -- Native C++20 OpenMW Studio (Dark IDE)",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);

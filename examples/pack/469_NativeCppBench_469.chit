@@ -1,0 +1,17 @@
+mod "469_NativeCppBench_469" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_469 = 26
+
+on init:
+    log "469_NativeCppBench_469 (NativeCppBench) active in {player.cell}"
+
+on key("F2"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_469
+            stagger ray.actor, 1.0
+            toast "NativeCppBench", "469_NativeCppBench_469 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

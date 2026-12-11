@@ -1,0 +1,17 @@
+mod "266_PostShaderFX_266" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_266 = 33
+
+on init:
+    log "266_PostShaderFX_266 (PostShaderFX) active in {player.cell}"
+
+on key("F3"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_266
+            stagger ray.actor, 1.0
+            toast "PostShaderFX", "266_PostShaderFX_266 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

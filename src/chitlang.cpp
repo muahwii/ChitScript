@@ -303,6 +303,61 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "}",
             {}
         };
+        mutDb["shader"] = {
+            {},
+            "local shader = {\n"
+            "    enable = function(nm) local p = require('openmw.postprocessing'); if p and p.load then local s = p.load(tostring(nm)); if s then s:enable() end end end,\n"
+            "    disable = function(nm) local p = require('openmw.postprocessing'); if p and p.load then local s = p.load(tostring(nm)); if s then s:disable() end end end,\n"
+            "    set_float = function(nm, u, v) local p = require('openmw.postprocessing'); if p and p.load then local s = p.load(tostring(nm)); if s then s:setFloat(tostring(u), tonumber(v) or 0) end end end,\n"
+            "    bloom = function(v) shader.enable('bloom'); shader.set_float('bloom', 'uIntensity', v or 0.5) end,\n"
+            "    vignette = function(v) shader.enable('vignette'); shader.set_float('vignette', 'uStrength', v or 0.4) end,\n"
+            "    saturation = function(v) shader.enable('color'); shader.set_float('color', 'uSaturation', v or 1.15) end,\n"
+            "    nightvision = function(on) if on then shader.enable('nighteye') else shader.disable('nighteye') end end,\n"
+            "}",
+            {}
+        };
+        mutDb["ai"] = {
+            {},
+            "local ai = {\n"
+            "    follow = function(npc, t) if npc and npc:isValid() then npc:sendEvent('StartAIPackage', { type = 'Follow', target = t or self.object, cancelOther = true }) end end,\n"
+            "    escort = function(npc, t) if npc and npc:isValid() then npc:sendEvent('StartAIPackage', { type = 'Escort', target = t or self.object, cancelOther = true }) end end,\n"
+            "    wander = function(npc, d) if npc and npc:isValid() then npc:sendEvent('StartAIPackage', { type = 'Wander', distance = tonumber(d) or 256, cancelOther = true }) end end,\n"
+            "    combat = function(npc, t) if npc and npc:isValid() then npc:sendEvent('StartAIPackage', { type = 'Combat', target = t or self.object, cancelOther = true }) end end,\n"
+            "    stop = function(npc) if npc and npc:isValid() then npc:sendEvent('StartAIPackage', { type = 'Wander', distance = 0, cancelOther = true }) end end,\n"
+            "    pacify_area = function(r) local rad = tonumber(r) or 500; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and (a.position - self.position):length() <= rad then ai.wander(a, 128) end end end,\n"
+            "    enrage_area = function(r) local rad = tonumber(r) or 500; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and (a.position - self.position):length() <= rad then ai.combat(a, self.object) end end end,\n"
+            "}",
+            {}
+        };
+        mutDb["magic"] = {
+            {},
+            "local magic = {\n"
+            "    add = function(id) if types.Actor.spells then pcall(function() types.Actor.spells(self):add(tostring(id)) end) end end,\n"
+            "    remove = function(id) if types.Actor.spells then pcall(function() types.Actor.spells(self):remove(tostring(id)) end) end end,\n"
+            "    has = function(id) if not types.Actor.spells then return false end; local ok, r = pcall(function() return types.Actor.spells(self)[tostring(id)] ~= nil end); return ok and r or false end,\n"
+            "    restore_all = function() local s = types.Actor.stats.dynamic; s.health(self).current = s.health(self).base; s.magicka(self).current = s.magicka(self).base; s.fatigue(self).current = s.fatigue(self).base end,\n"
+            "}",
+            {}
+        };
+        mutDb["alchemy"] = {
+            {},
+            "local alchemy = {\n"
+            "    brew_hp = function() core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'p_restore_health_s', count = 1 }) end,\n"
+            "    brew_mp = function() core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'p_restore_magicka_s', count = 1 }) end,\n"
+            "    brew_sp = function() core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = 'p_restore_fatigue_s', count = 1 }) end,\n"
+            "}",
+            {}
+        };
+        std::string extraCombat;
+        static const std::vector<std::string> kElems = { "fire","frost","shock","poison","magic","bleed","arcane","shadow","holy","chaos" };
+        for (const auto& el : kElems) {
+            for (int tier = 1; tier <= 10; ++tier) {
+                int dmg = tier * 8;
+                extraCombat += "    " + el + "_t" + std::to_string(tier) + " = function(t) if t and t:isValid() then t:sendEvent('Hit', { damage = { health = " + std::to_string(dmg) + " }, successful = true, sourceType = 'magic', attacker = self.object }) end end,\n";
+            }
+        }
+        size_t cpos = mutDb["combat"].playerLua.rfind("}");
+        if (cpos != std::string::npos) mutDb["combat"].playerLua.insert(cpos, extraCombat);
     }
     return db;
 }
@@ -434,6 +489,50 @@ static std::string ExpandPlayerTerms(std::string s) {
         for (const auto& [al, fid] : kFactions) {
             m.push_back({"player." + al + "_rank", "(types.NPC.getFactionRank and types.NPC.getFactionRank(self, '" + fid + "') or 0)"});
             m.push_back({"player." + al + "_rep", "(types.NPC.getFactionReputation and types.NPC.getFactionReputation(self, '" + fid + "') or 0)"});
+        }
+        static const std::vector<std::pair<std::string, std::string>> kMoreFactions = {
+            {"imperial_watch","imperial watch"},{"royal_guard","royal guard"},{"sixth_house","sixth house"},
+            {"camonna_tong","camonna tong"},{"twin_lamps","twin lamps"},{"dark_brotherhood","dark brotherhood"},
+            {"hands_of_almalexia","hands of almalexia"},{"skaal","skaal"},{"bloodmoon_companions","companions"},
+            {"ahemmusa","ahemmusa"},{"erabenimsun","erabenimsun"},{"urshilaku","urshilaku"},{"zainab","zainab"},
+            {"quarra","quarra"},{"aundae","aundae"},{"berne","berne"},{"cult_of_the_nerevarine","nerevarine"},
+            {"mages_guild_aldruhn","mages guild"},{"fighters_guild_balmora","fighters guild"},
+            {"thieves_guild_vivec","thieves guild"},{"telvanni_council","telvanni"},{"redoran_council","redoran"},
+            {"hlaalu_council","hlaalu"},{"temple_ordinators","tribunal temple"},{"buoyant_armigers","tribunal temple"},
+            {"imperial_knights","imperial legion"},{"east_empire_raven_rock","east empire company"},
+            {"morag_tong_vivec","morag tong"},{"blades_balmora","blades"},{"ashlander_tribes","ashlanders"},
+            {"daedra_worshippers","sixth house"},{"vampire_quarra","quarra"},{"vampire_aundae","aundae"},
+            {"vampire_berne","berne"},{"townsfolk","townsfolk"},{"nomads","nomads"}
+        };
+        for (const auto& [al, fid] : kMoreFactions) {
+            m.push_back({"player." + al + "_rank", "(types.NPC.getFactionRank and types.NPC.getFactionRank(self, '" + fid + "') or 0)"});
+            m.push_back({"player." + al + "_rep", "(types.NPC.getFactionReputation and types.NPC.getFactionReputation(self, '" + fid + "') or 0)"});
+            m.push_back({"player.in_" + al, "(types.NPC.getFactionRank and (types.NPC.getFactionRank(self, '" + fid + "') or -1) >= 0 or false)"});
+        }
+        static const std::vector<std::pair<std::string, std::string>> kEquipSlots = {
+            {"helmet","Helmet"},{"cuirass","Cuirass"},{"greaves","Greaves"},{"boots","Boots"},
+            {"left_pauldron","LeftPauldron"},{"right_pauldron","RightPauldron"},
+            {"left_gauntlet","LeftGauntlet"},{"right_gauntlet","RightGauntlet"},
+            {"shirt","Shirt"},{"pants","Pants"},{"skirt","Skirt"},{"robe","Robe"},
+            {"left_ring","LeftRing"},{"right_ring","RightRing"},{"amulet","Amulet"},
+            {"belt","Belt"},{"weapon","CarriedRight"},{"shield","CarriedLeft"}
+        };
+        for (const auto& [al, slot] : kEquipSlots) {
+            m.push_back({"player.slot_" + al, "types.Actor.getEquipment(self, types.Actor.EQUIPMENT_SLOT." + slot + ")"});
+            m.push_back({"player.has_" + al, "(types.Actor.getEquipment(self, types.Actor.EQUIPMENT_SLOT." + slot + ") ~= nil)"});
+            m.push_back({"target.slot_" + al, "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.Actor.getEquipment(_ray.hitObject, types.Actor.EQUIPMENT_SLOT." + slot + ") or nil)"});
+            m.push_back({"target.has_" + al, "(_ray ~= nil and _ray.hitObject ~= nil and types.Actor.objectIsInstance(_ray.hitObject) and types.Actor.getEquipment(_ray.hitObject, types.Actor.EQUIPMENT_SLOT." + slot + ") ~= nil)"});
+        }
+        static const std::vector<std::string> kRegions = {
+            "bitter_coast","ascadian_isles","ashlands","grazelands","west_gash","azuras_coast",
+            "molag_amur","red_mountain","sheogorad","solstheim","mournhold","telvanni_isles",
+            "brodir_grove","felsaad_coast","hirstaang_forest","isinfier_plains","moesring_mountains",
+            "thirsk","balmora","vivec","ald_ruhn","sadrith_mora","seyda_neen","caldera","pelagiad",
+            "ebonheart","gnisis","suran","molag_mar","ghostgate"
+        };
+        for (const auto& reg : kRegions) {
+            std::string spaced = reg; std::replace(spaced.begin(), spaced.end(), '_', ' ');
+            m.push_back({"world.in_" + reg, "(self.cell ~= nil and string.find(string.lower(self.cell.name or ''), '" + spaced + "', 1, true) ~= nil)"});
         }
         std::sort(m.begin(), m.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
         return m;
@@ -886,6 +985,47 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
         } else if (s.rfind("vfx_", 0) == 0) {
             std::string msh = s.substr(4);
             out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdVfx', { mesh = 'meshes/e/" + msh + ".nif', pos = self.position })");
+        } else if (s.rfind("travel_to_", 0) == 0) {
+            static const std::unordered_map<std::string, std::string> kCities = {
+                {"balmora","Balmora"},{"ald_ruhn","Ald-ruhn"},{"sadrith_mora","Sadrith Mora"},{"vivec","Vivec, Foreign Quarter"},
+                {"seyda_neen","Seyda Neen"},{"caldera","Caldera"},{"pelagiad","Pelagiad"},{"ebonheart","Ebonheart"},
+                {"gnisis","Gnisis"},{"khuul","Khuul"},{"maar_gan","Maar Gan"},{"suran","Suran"},
+                {"molag_mar","Molag Mar"},{"tel_branora","Tel Branora"},{"tel_vos","Tel Vos"},{"tel_aruyn","Tel Aruhn"},
+                {"tel_mora","Tel Mora"},{"vos","Vos"},{"dagon_fel","Dagon Fel"},{"hla_oad","Hla Oad"},
+                {"gnaar_mok","Gnaar Mok"},{"ald_velothi","Ald Velothi"},{"tel_fyr","Tel Fyr"},{"mournhold","Mournhold, Plaza Brindisi Dorom"},
+                {"raven_rock","Raven Rock"},{"fort_frostmoth","Fort Frostmoth"},{"skaal_village","Skaal Village"},
+                {"holamayan","Holamayan Monastery"},{"kogoruhn","Kogoruhn"},{"ghostgate","Ghostgate, Tower of Dusk"}
+            };
+            std::string key = s.substr(10);
+            auto cit = kCities.find(key);
+            std::string cellName = (cit != kCities.end()) ? cit->second : key;
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTeleport', { target = self.object, cell = '" + cellName + "', pos = require('openmw.util').vector3(0, 0, 256) })");
+        } else if (s.rfind("unequip_slot_", 0) == 0) {
+            static const std::unordered_map<std::string, std::string> kSlotMap = {
+                {"helmet","Helmet"},{"cuirass","Cuirass"},{"greaves","Greaves"},{"boots","Boots"},
+                {"left_pauldron","LeftPauldron"},{"right_pauldron","RightPauldron"},
+                {"left_gauntlet","LeftGauntlet"},{"right_gauntlet","RightGauntlet"},
+                {"shirt","Shirt"},{"pants","Pants"},{"skirt","Skirt"},{"robe","Robe"},
+                {"left_ring","LeftRing"},{"right_ring","RightRing"},{"amulet","Amulet"},
+                {"belt","Belt"},{"weapon","CarriedRight"},{"shield","CarriedLeft"}
+            };
+            auto sit = kSlotMap.find(s.substr(13));
+            std::string sl = (sit != kSlotMap.end()) ? sit->second : "CarriedRight";
+            out.push_back(luaInd + "do local _eq = types.Actor.getEquipment(self); _eq[types.Actor.EQUIPMENT_SLOT." + sl + "] = nil; types.Actor.setEquipment(self, _eq) end");
+        } else if (s == "restore_all") {
+            out.push_back(luaInd + "do local _s = types.Actor.stats.dynamic; _s.health(self).current = _s.health(self).base; _s.magicka(self).current = _s.magicka(self).base; _s.fatigue(self).current = _s.fatigue(self).base end");
+        } else if (s == "pacify_all") {
+            out.push_back(luaInd + "if ai and ai.pacify_area then ai.pacify_area(600) end");
+        } else if (s == "enrage_all") {
+            out.push_back(luaInd + "if ai and ai.enrage_area then ai.enrage_area(600) end");
+        } else if (s == "bloom_on") {
+            out.push_back(luaInd + "if shader and shader.bloom then shader.bloom(0.6) end");
+        } else if (s == "vignette_on") {
+            out.push_back(luaInd + "if shader and shader.vignette then shader.vignette(0.45) end");
+        } else if (s == "nightvision_on") {
+            out.push_back(luaInd + "if shader and shader.nightvision then shader.nightvision(true) end");
+        } else if (s == "nightvision_off") {
+            out.push_back(luaInd + "if shader and shader.nightvision then shader.nightvision(false) end");
         } else if (s.rfind("heal ", 0) == 0) {
             std::string amt = TranspileExpr(s.substr(5));
             out.push_back(luaInd + "do local _h = types.Actor.stats.dynamic.health(self); _h.current = math.min(_h.base, _h.current + (" + amt + ")) end");
@@ -1322,7 +1462,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v5.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v6.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -1415,6 +1555,30 @@ int main(int argc, char** argv) {
             fs::remove_all(tmpRoot);
             BuildChitFile(src, tmpRoot);
             std::puts(("[LINT] " + src.filename().string() + " passed compiler check (" + std::to_string(warnings) + " style warnings)").c_str());
+        } else if (a1 == "compile-pack") {
+            fs::path dir = (argc >= 3) ? fs::path(argv[2]) : fs::path("examples\\pack");
+            fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : (fs::current_path() / "dist_pack");
+            auto t0 = std::chrono::high_resolution_clock::now();
+            int okCnt = 0;
+            for (auto& e : fs::directory_iterator(dir)) {
+                if (e.is_regular_file() && e.path().extension() == ".chit") {
+                    BuildChitFile(e.path(), outDir);
+                    okCnt++;
+                }
+            }
+            auto t1 = std::chrono::high_resolution_clock::now();
+            double ms = (double)std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count() / 1000.0;
+            std::puts(("[COMPILE-PACK] Batch-compiled " + std::to_string(okCnt) + " .chit mods -> " + outDir.string() + " in " + std::to_string(ms) + " ms").c_str());
+        } else if (a1 == "verify-all") {
+            fs::path dir = (argc >= 3) ? fs::path(argv[2]) : fs::path("examples\\pack");
+            int verified = 0;
+            for (auto& e : fs::directory_iterator(dir)) {
+                if (e.is_regular_file() && e.path().extension() == ".chit") {
+                    BuildChitFile(e.path(), fs::temp_directory_path() / "chit_verify");
+                    verified++;
+                }
+            }
+            std::puts(("[VERIFY-ALL] Verified " + std::to_string(verified) + " .chit scripts with 0 errors!").c_str());
         } else if (a1 == "compile-lua") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
             fs::path src = argv[2];

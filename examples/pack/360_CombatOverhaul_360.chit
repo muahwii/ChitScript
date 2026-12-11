@@ -1,0 +1,17 @@
+mod "360_CombatOverhaul_360" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_360 = 22
+
+on init:
+    log "360_CombatOverhaul_360 (CombatOverhaul) active in {player.cell}"
+
+on key("F1"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_360
+            stagger ray.actor, 1.0
+            toast "CombatOverhaul", "360_CombatOverhaul_360 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

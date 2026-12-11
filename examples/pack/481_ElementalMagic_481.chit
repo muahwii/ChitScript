@@ -1,0 +1,17 @@
+mod "481_ElementalMagic_481" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_481 = 38
+
+on init:
+    log "481_ElementalMagic_481 (ElementalMagic) active in {player.cell}"
+
+on key("F2"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_481
+            stagger ray.actor, 1.0
+            toast "ElementalMagic", "481_ElementalMagic_481 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

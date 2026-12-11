@@ -1,0 +1,17 @@
+mod "202_StealthThief_202" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_202 = 39
+
+on init:
+    log "202_StealthThief_202 (StealthThief) active in {player.cell}"
+
+on key("F11"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_202
+            stagger ray.actor, 1.0
+            toast "StealthThief", "202_StealthThief_202 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

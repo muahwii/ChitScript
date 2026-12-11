@@ -1,6 +1,6 @@
 ![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
 
-# ChitScript (v5.0.0) -- Pure C++20 OpenMW Studio, ChitLang Compiler & Bug Fixer
+# ChitScript (v6.0.0) -- Pure C++20 OpenMW Studio, ChitLang Compiler & Bug Fixer
 
 **ChitScript** is a zero-dependency Windows standalone toolkit for **OpenMW 0.49, 0.50, and 0.51+**. It finds and auto-fixes broken mod setups before you launch the game, packages clean mod releases, and connects live to a running `openmw.exe` session via **[OpenMW_NativeLoader](https://github.com/muahwii/OpenMW_NativeLoader)**.
 
@@ -36,7 +36,7 @@
 
 - **CS080 / CS081**: Orphaned `.lua` script file detection (`CS080`) and missing `l10n/<Domain>/en.yaml` key detection (`CS081`).
 
-## ChitLang Native C++20 Compiler (`chitlang.exe` v5.0.0)
+## ChitLang Native C++20 Compiler (`chitlang.exe` v6.0.0)
 Write expressive, indentation-based `.chit` gameplay scripts that compile ahead-of-time into nil-safe **OpenMW 0.51+ Lua** (`PLAYER` + `GLOBAL` + `.omwscripts` + `l10n`) and inline **C++20 `OpenMW_NativeLoader` `.dll` plugins**:
 - **8 Tree-Shaken Standard Library Modules:** `math`, `entity`, `combat`, `world`, `native`, `events`, `ui`, and `inventory`.
 - **Language Features:** Indentation blocks (`:`), OOP `class` metatables, persistent savegame `state`, list comprehensions, multi-file `include`, `raw_lua:` escape hatch, and inline `cpp_native` DLL compilation.

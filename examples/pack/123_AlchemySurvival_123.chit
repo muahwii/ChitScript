@@ -1,0 +1,17 @@
+mod "123_AlchemySurvival_123" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_123 = 30
+
+on init:
+    log "123_AlchemySurvival_123 (AlchemySurvival) active in {player.cell}"
+
+on key("F4"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_123
+            stagger ray.actor, 1.0
+            toast "AlchemySurvival", "123_AlchemySurvival_123 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

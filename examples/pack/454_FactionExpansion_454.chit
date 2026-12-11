@@ -1,0 +1,17 @@
+mod "454_FactionExpansion_454" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_454 = 46
+
+on init:
+    log "454_FactionExpansion_454 (FactionExpansion) active in {player.cell}"
+
+on key("F11"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_454
+            stagger ray.actor, 1.0
+            toast "FactionExpansion", "454_FactionExpansion_454 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all

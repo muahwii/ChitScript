@@ -1,0 +1,17 @@
+mod "427_CompanionAI_427" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio, shader, ai, magic, alchemy
+
+const BASE_VAL_427 = 19
+
+on init:
+    log "427_CompanionAI_427 (CompanionAI) active in {player.cell}"
+
+on key("F8"):
+    cooldown 1.2s:
+        raycast(700)
+        if ray.hit and target.alive:
+            damage ray.actor, BASE_VAL_427
+            stagger ray.actor, 1.0
+            toast "CompanionAI", "427_CompanionAI_427 struck ({ray.dist:.0f}u)!"
+        else:
+            restore_all
