@@ -23,10 +23,12 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
     static const std::unordered_map<std::string, StdModule> db = {
         {"math", {
             {"local util = require('openmw.util')"},
+            "local _std_math = math\n"
             "local math_lib = {\n"
             "    lerp = function(a, b, t) return a + (b - a) * t end,\n"
-            "    clamp = function(v, lo, hi) return math.min(hi, math.max(lo, v)) end,\n"
-            "    smoothstep = function(e0, e1, x) local t = math.min(1.0, math.max(0.0, (x - e0) / math.max(0.0001, e1 - e0))); return t * t * (3.0 - 2.0 * t) end,\n"
+            "    clamp = function(v, lo, hi) return _std_math.min(hi, _std_math.max(lo, v)) end,\n"
+            "    round = function(v, d) local m = 10 ^ (tonumber(d) or 0); return _std_math.floor((tonumber(v) or 0) * m + 0.5) / m end,\n"
+            "    smoothstep = function(e0, e1, x) local t = _std_math.min(1.0, _std_math.max(0.0, (x - e0) / _std_math.max(0.0001, e1 - e0))); return t * t * (3.0 - 2.0 * t) end,\n"
             "    vec3 = function(x, y, z) return util.vector3(x or 0, y or 0, z or 0) end,\n"
             "}",
             {}
@@ -241,7 +243,7 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
             out.push_back(luaInd + "local _camPos = camera.getPosition()");
             out.push_back(luaInd + "local _camDir = camera.viewportToWorldVector(util.vector2(0.5, 0.5))");
             out.push_back(luaInd + "local _ray = nearby.castRenderingRay(_camPos, _camPos + _camDir * (" + d + "), { ignore = self.object })");
-        } else if (std::regex_match(s, m, std::regex(R"RX(^([A-Za-z_]\w*)\s*(\+=|-=|\*=|/=)\s*(.+)$)RX"))) {
+        } else if (std::regex_match(s, m, std::regex(R"RX(^([A-Za-z_][\w\.]*)\s*(\+=|-=|\*=|/=)\s*(.+)$)RX"))) {
             std::string v = m[1], op = m[2], rhs = TranspileExpr(m[3]);
             std::string tv = stateVars.count(v) ? ("_state." + v) : v;
             out.push_back(luaInd + tv + " = " + tv + " " + op[0] + " (" + rhs + ")");
@@ -376,7 +378,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         if (it == db.end()) throw std::runtime_error("Unknown stdlib module: " + im);
         for (const auto& r : it->second.reqs) reqs.insert(r);
         stdBlocks.push_back(it->second.playerLua);
-        if (im == "math") stdBlocks.push_back("for _k, _v in pairs(math_lib) do math[_k] = _v end");
+        if (im == "math") stdBlocks.push_back("local math = setmetatable(math_lib, { __index = _std_math })");
         if (im == "ui") stdBlocks.push_back("for _k, _v in pairs(ui_lib) do ui[_k] = _v end");
         for (const auto& gh : it->second.globalHandlers) {
             if (seenGh.insert(gh.first).second) globalHandlers.push_back({gh.first, {gh.second}});
