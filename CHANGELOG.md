@@ -1,3 +1,6 @@
+## v2.8.1
+- **Combined `CS070` + `CS072` Guard Priority Fix:** When a single `I.OpenMWNative` statement triggers both `CS070` and `CS072`, `auto_check_and_patch` now emits the full `if I.OpenMWNative and (I.OpenMWNative.version or 0) >= <N> then ... end` guard in one pass (`100/100` health).
+
 ## v2.8.0
 - **Transactional Self-Healing Auto-Check & Patch Engine (`auto_check_and_patch` / `--auto-fix` / `Auto-Check & Patch...`):** Automatically wraps unguarded `I.OpenMWNative` calls (`CS070`), injects SDK version checks (`CS072`), stubs missing `l10n/<Domain>/en.yaml` keys (`CS081`), verifies zero post-patch `CS030` Lua syntax regressions, and rolls back automatically if any check fails.
 

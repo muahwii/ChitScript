@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.8.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.8.1"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -488,15 +488,18 @@ def batch_auto_fix(findings: List[Finding], auto_fn, master_fn) -> int:
         if not fp.is_file(): continue
         lines = fp.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         changed = False
-        for f in sorted(items, key=lambda x: x.line_num, reverse=True):
-            li = f.line_num - 1
+        by_line = {}
+        for f in items:
+            by_line.setdefault(f.line_num, []).append(f)
+        for lnum in sorted(by_line.keys(), reverse=True):
+            li = lnum - 1
             if not (0 <= li < len(lines)): continue
             raw = lines[li]
             stripped = raw.strip()
             if stripped.startswith("I.OpenMWNative.") and "if I.OpenMWNative" not in stripped:
                 ind = raw[:len(raw) - len(raw.lstrip())]
-                vm = re.search(r"SDK v(\d+)\+", f.message)
-                cond = f"I.OpenMWNative and (I.OpenMWNative.version or 0) >= {vm.group(1)}" if vm else "I.OpenMWNative"
+                req_vs = [int(m.group(1)) for f in by_line[lnum] if (m := re.search(r"SDK v(\d+)\+", f.message))]
+                cond = f"I.OpenMWNative and (I.OpenMWNative.version or 0) >= {max(req_vs)}" if req_vs else "I.OpenMWNative"
                 lines[li] = f"{ind}if {cond} then {stripped} end"
                 changed = True
                 cnt += 1
