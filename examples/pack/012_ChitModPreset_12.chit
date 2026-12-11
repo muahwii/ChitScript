@@ -1,0 +1,19 @@
+mod "012_ChitModPreset_12" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio
+
+const POWER_12 = 22
+const RADIUS_12 = 230
+
+on init:
+    log "012_ChitModPreset_12 initialized in {player.cell}"
+
+on key("F1"):
+    cooldown 1.5s:
+        raycast(650)
+        if ray.hit and target.alive:
+            damage ray.actor, POWER_12
+            knockback ray.actor, 140
+            banner "012_ChitModPreset_12 -> {ray.dist:.0f}u", 1.2
+        else:
+            heal 10
+            restore_fatigue 15

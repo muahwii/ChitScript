@@ -1,0 +1,6 @@
+mod "008_StormCaller" version "1.0.0"
+import math, entity, combat, world, native, ui, audio
+
+on key("F8"):
+    storm_weather
+    toast "WEATHER", "Thunderstorm summoned!"

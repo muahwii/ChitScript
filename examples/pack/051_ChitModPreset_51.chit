@@ -1,0 +1,19 @@
+mod "051_ChitModPreset_51" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio
+
+const POWER_51 = 31
+const RADIUS_51 = 205
+
+on init:
+    log "051_ChitModPreset_51 initialized in {player.cell}"
+
+on key("F4"):
+    cooldown 1.5s:
+        raycast(650)
+        if ray.hit and target.alive:
+            damage ray.actor, POWER_51
+            knockback ray.actor, 140
+            banner "051_ChitModPreset_51 -> {ray.dist:.0f}u", 1.2
+        else:
+            heal 10
+            restore_fatigue 15

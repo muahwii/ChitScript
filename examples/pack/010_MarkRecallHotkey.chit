@@ -1,0 +1,7 @@
+mod "010_MarkRecallHotkey" version "1.0.0"
+import math, entity, combat, world, native, ui, audio
+
+on key("F6"):
+    mark
+on key("F9"):
+    recall

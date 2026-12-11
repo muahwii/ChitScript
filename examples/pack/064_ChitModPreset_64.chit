@@ -1,0 +1,19 @@
+mod "064_ChitModPreset_64" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio
+
+const POWER_64 = 14
+const RADIUS_64 = 280
+
+on init:
+    log "064_ChitModPreset_64 initialized in {player.cell}"
+
+on key("F5"):
+    cooldown 1.5s:
+        raycast(650)
+        if ray.hit and target.alive:
+            damage ray.actor, POWER_64
+            knockback ray.actor, 140
+            banner "064_ChitModPreset_64 -> {ray.dist:.0f}u", 1.2
+        else:
+            heal 10
+            restore_fatigue 15

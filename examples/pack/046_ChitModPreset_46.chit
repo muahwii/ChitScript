@@ -1,0 +1,19 @@
+mod "046_ChitModPreset_46" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio
+
+const POWER_46 = 26
+const RADIUS_46 = 330
+
+on init:
+    log "046_ChitModPreset_46 initialized in {player.cell}"
+
+on key("F11"):
+    cooldown 1.5s:
+        raycast(650)
+        if ray.hit and target.alive:
+            damage ray.actor, POWER_46
+            knockback ray.actor, 140
+            banner "046_ChitModPreset_46 -> {ray.dist:.0f}u", 1.2
+        else:
+            heal 10
+            restore_fatigue 15

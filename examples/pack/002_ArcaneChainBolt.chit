@@ -1,0 +1,8 @@
+mod "002_ArcaneChainBolt" version "1.0.0"
+import math, entity, combat, world, native, ui, audio
+
+on key("Z"):
+    raycast(750)
+    if ray.hit and target.alive:
+        chain_lightning ray.actor, 4, 18
+        vfx_magic_hit_dest

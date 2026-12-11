@@ -1,0 +1,19 @@
+mod "080_ChitModPreset_80" version "1.0.0"
+import math, entity, combat, world, native, ui, inventory, quest, faction, audio
+
+const POWER_80 = 30
+const RADIUS_80 = 180
+
+on init:
+    log "080_ChitModPreset_80 initialized in {player.cell}"
+
+on key("F9"):
+    cooldown 1.5s:
+        raycast(650)
+        if ray.hit and target.alive:
+            damage ray.actor, POWER_80
+            knockback ray.actor, 140
+            banner "080_ChitModPreset_80 -> {ray.dist:.0f}u", 1.2
+        else:
+            heal 10
+            restore_fatigue 15
