@@ -84,6 +84,11 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             {},
             "local native = {\n"
             "    fps = function() return (type(_OpenMWNative_GetFps) == 'function') and _OpenMWNative_GetFps() or ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 0) end,\n"
+            "    frame_ms = function() return (type(_OpenMWNative_GetFrameMs) == 'function') and _OpenMWNative_GetFrameMs() or (1000.0 / math.max(1.0, ((I.OpenMWNative and I.OpenMWNative.getRealFps) and I.OpenMWNative.getRealFps() or 60.0))) end,\n"
+            "    lua_calls = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local c = _OpenMWNative_GetLuaStats(); return c or 0 end; return 0 end,\n"
+            "    lua_states = function() if type(_OpenMWNative_GetLuaStats) == 'function' then local _, s = _OpenMWNative_GetLuaStats(); return s or 0 end; return 0 end,\n"
+            "    cap_fps = function(n) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand('SetTargetFps', tostring(math.floor(tonumber(n) or 0))) end end,\n"
+            "    send = function(ch, p) if I.OpenMWNative and I.OpenMWNative.sendCommand then I.OpenMWNative.sendCommand(tostring(ch), tostring(p or '')) end end,\n"
             "    ping = function(m) return (type(_OpenMWNative_Ping) == 'function') and _OpenMWNative_Ping(tostring(m or 'ping')) or '' end,\n"
             "    rumble = function(i, s) if I.OpenMWNative and I.OpenMWNative.rumble then I.OpenMWNative.rumble(i, s) end end,\n"
             "    hitstop = function(ms) if I.OpenMWNative and I.OpenMWNative.hitstop then I.OpenMWNative.hitstop(ms) end end,\n"
@@ -524,7 +529,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.7 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.8 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
