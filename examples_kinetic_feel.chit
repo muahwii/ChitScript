@@ -45,13 +45,13 @@ on hit(attacker, target, dmg):
     native.hitstop(math.clamp(stop_ms, 25, 75))
     say "Impulse {imp}N @ {math.round(native.fps(), 0)} FPS ({math.round(dt_ms, 1)} ms)"
 
-on key("G"):
+on key("Insert"):
     raycast(1200)
     if ray.hit:
         world.spawn_at("scamp", ray.pos)
         say "Summoned scamp in {world.cell_name()} (Gold: {inventory.gold()})"
 
-on key("H"):
+on key("Delete"):
     enemies = [a for a in world.find_near(player.pos, 600) if entity.is_alive(a) and in_front(a, 75)]
     for e in enemies:
         apply_damage(e, 12)
