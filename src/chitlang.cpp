@@ -109,16 +109,16 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
         }},
         {"ui", {
             {"local util = require('openmw.util')"},
-            "local _chitWidgets = {}\n"
+            "local _std_ui = ui\nlocal _chitWidgets = {}\n"
             "local ui_lib = {\n"
             "    text = function(id, x, y, msg, sz)\n"
             "        local k = tostring(id); if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end) end\n"
-            "        _chitWidgets[k] = ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 20) }, content = ui.content({ { type = ui.TYPE.Text, props = { text = tostring(msg or ''), textSize = sz or 16, textColor = util.color.rgb(0.95, 0.95, 0.95) } } }) })\n"
+            "        _chitWidgets[k] = _std_ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 20) }, content = _std_ui.content({ { type = _std_ui.TYPE.Text, props = { text = tostring(msg or ''), textSize = sz or 16, textColor = util.color.rgb(0.95, 0.95, 0.95) } } }) })\n"
             "    end,\n"
             "    bar = function(id, x, y, w, h, pct)\n"
             "        local k = tostring(id); local fw = math.floor((w or 160) * math.min(1.0, math.max(0.0, tonumber(pct) or 0)))\n"
             "        if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end) end\n"
-            "        _chitWidgets[k] = ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 44), size = util.vector2(w or 160, h or 10) }, content = ui.content({ { type = ui.TYPE.Image, props = { resource = ui.texture({ path = 'white' }), size = util.vector2(w or 160, h or 10), color = util.color.rgba(0.08, 0.10, 0.14, 0.85) } }, { type = ui.TYPE.Image, props = { resource = ui.texture({ path = 'white' }), size = util.vector2(fw, h or 10), color = util.color.rgba(0.25, 0.78, 1.0, 0.95) } } }) })\n"
+            "        _chitWidgets[k] = _std_ui.create({ layer = 'HUD', props = { position = util.vector2(x or 20, y or 44), size = util.vector2(w or 160, h or 10) }, content = _std_ui.content({ { type = _std_ui.TYPE.Image, props = { resource = _std_ui.texture({ path = 'white' }), size = util.vector2(w or 160, h or 10), color = util.color.rgba(0.08, 0.10, 0.14, 0.85) } }, { type = _std_ui.TYPE.Image, props = { resource = _std_ui.texture({ path = 'white' }), size = util.vector2(fw, h or 10), color = util.color.rgba(0.25, 0.78, 1.0, 0.95) } } }) })\n"
             "    end,\n"
             "    clear = function(id) local k = tostring(id); if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end); _chitWidgets[k] = nil end end,\n"
             "}",
@@ -146,8 +146,27 @@ static std::string Trim(const std::string& s) {
     return s.substr(a, b - a + 1);
 }
 
+static std::unordered_set<std::string> g_activeStateVars;
+static std::string TranspileFString(const std::string& tmpl);
 static std::string TranspileExpr(std::string e) {
     e = Trim(e);
+    std::string outStr;
+    size_t qPos = 0;
+    while (qPos < e.size()) {
+        size_t q1 = e.find('"', qPos);
+        if (q1 == std::string::npos) { outStr += e.substr(qPos); break; }
+        size_t q2 = e.find('"', q1 + 1);
+        if (q2 == std::string::npos) { outStr += e.substr(qPos); break; }
+        outStr += e.substr(qPos, q1 - qPos);
+        std::string lit = e.substr(q1 + 1, q2 - q1 - 1);
+        if (lit.find('{') != std::string::npos && lit.find('}') != std::string::npos) {
+            outStr += "(" + TranspileFString(lit) + ")";
+        } else {
+            outStr += "\"" + lit + "\"";
+        }
+        qPos = q2 + 1;
+    }
+    e = outStr;
     std::smatch m;
     if (std::regex_match(e, m, std::regex(R"RX(^\[(.+?)\s+for\s+([A-Za-z_]\w*)\s+in\s+(.+?)(?:\s+if\s+(.+))?\]$)RX"))) {
         std::string mapE = TranspileExpr(m[1]), var = m[2], itE = TranspileExpr(m[3]), condE = m[4].matched ? TranspileExpr(m[4]) : "";
@@ -169,6 +188,9 @@ static std::string TranspileExpr(std::string e) {
     e = std::regex_replace(e, std::regex(R"RX(\bray\.pos\b)RX"), "(_ray and _ray.hitPos or self.position)");
     e = std::regex_replace(e, std::regex(R"RX(\bray\.target\b)RX"), "(_ray and _ray.hitObject or nil)");
     e = std::regex_replace(e, std::regex(R"RX(!=)RX"), "~=");
+    for (const auto& sv : g_activeStateVars) {
+        e = std::regex_replace(e, std::regex(R"RX((^|[^A-Za-z0-9_\.])\b)RX" + sv + R"RX(\b)RX"), "$1_state." + sv);
+    }
     return e;
 }
 
@@ -290,7 +312,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
     std::string modName = srcPath.stem().string(), version = "1.0.0";
     std::vector<std::string> imports, topLocals, classLines, funcLines, frameBody; std::vector<std::tuple<std::string, std::string, std::vector<std::string>>> cppBlocks;
     std::vector<std::pair<std::string, std::string>> stateDefaults;
-    std::unordered_set<std::string> stateVars;
+    std::unordered_set<std::string> stateVars; g_activeStateVars.clear(); g_activeStateVars.clear();
     std::vector<std::pair<std::string, std::vector<std::string>>> keyHandlers, evHandlers, globalHandlers, timers;
     bool usesRay = false;
 
@@ -315,7 +337,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             std::stringstream ss(m[2].str()); std::string sym;
             while (std::getline(ss, sym, ',')) { sym = Trim(sym); if (!sym.empty()) topLocals.push_back("local " + sym + " = " + alias + "." + sym); }
         } else if (std::regex_match(s, m, std::regex(R"RX(^state\s+([A-Za-z_]\w*)\s*=\s*(.+)$)RX"))) {
-            stateVars.insert(m[1].str());
+            stateVars.insert(m[1].str()); g_activeStateVars.insert(m[1].str()); g_activeStateVars.insert(m[1].str());
             stateDefaults.push_back({m[1].str(), TranspileExpr(m[2].str())});
         } else if (std::regex_match(s, m, std::regex(R"RX(^class\s+([A-Za-z_]\w*):$)RX"))) {
             std::string cn = m[1].str();
@@ -367,7 +389,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
     }
 
     const auto& db = GetStdlib();
-    std::unordered_set<std::string> reqs = {"local core = require('openmw.core')", "local self = require('openmw.self')", "local types = require('openmw.types')", "local ui = require('openmw.ui')", "local I = require('openmw.interfaces')"};
+    std::unordered_set<std::string> reqs = {"local core = require('openmw.core')", "local self = require('openmw.self')", "local types = require('openmw.types')", "local _std_ui = require('openmw.ui')", "local I = require('openmw.interfaces')"};
     if (!keyHandlers.empty()) reqs.insert("local input = require('openmw.input')");
     if (usesRay) { reqs.insert("local nearby = require('openmw.nearby')"); reqs.insert("local camera = require('openmw.camera')"); reqs.insert("local util = require('openmw.util')"); }
 
@@ -379,7 +401,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         for (const auto& r : it->second.reqs) reqs.insert(r);
         stdBlocks.push_back(it->second.playerLua);
         if (im == "math") stdBlocks.push_back("local math = setmetatable(math_lib, { __index = _std_math })");
-        if (im == "ui") stdBlocks.push_back("for _k, _v in pairs(ui_lib) do ui[_k] = _v end");
+        if (im == "ui") stdBlocks.push_back("local ui = setmetatable(ui_lib, { __index = _std_ui })");
         for (const auto& gh : it->second.globalHandlers) {
             if (seenGh.insert(gh.first).second) globalHandlers.push_back({gh.first, {gh.second}});
         }
