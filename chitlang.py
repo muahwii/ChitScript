@@ -12,7 +12,11 @@ def _transpile_expr(expr: str) -> str:
     expr = re.sub(r'\bplayer\.hp_pct\b', '(types.Actor.stats.dynamic.health(self).current / math.max(1, types.Actor.stats.dynamic.health(self).base))', expr)
     expr = re.sub(r'\bplayer\.hp\b', 'types.Actor.stats.dynamic.health(self).current', expr)
     expr = re.sub(r'\bplayer\.stamina\b', 'types.Actor.stats.dynamic.fatigue(self).current', expr)
+    expr = re.sub(r'\bplayer\.pos\b', 'self.position', expr)
     expr = re.sub(r'\b([A-Za-z_]\w*)\.hp\b', r'((\1 and \1:isValid()) and types.Actor.stats.dynamic.health(\1).current or 0)', expr)
+    expr = re.sub(r'\bray\.hit\b', '(_ray ~= nil and _ray.hit == true)', expr)
+    expr = re.sub(r'\bray\.pos\b', '(_ray and _ray.hitPos or self.position)', expr)
+    expr = re.sub(r'\bray\.target\b', '(_ray and _ray.hitObject or nil)', expr)
     return expr.replace("&&", " and ").replace("||", " or ").replace("!=", "~=")
 
 def _transpile_say(tmpl: str) -> str:
@@ -26,7 +30,8 @@ def _transpile_say(tmpl: str) -> str:
         parts.append('"' + tmpl[pos:].replace('"', '\\"') + '"')
     return " .. ".join(parts) if parts else '""'
 
-def _transpile_body(lines: list[str], indent: str = "        ") -> list[str]:
+def _transpile_body(lines: list[str], indent: str = "        ", state: dict | None = None) -> list[str]:
+    state = state if state is not None else {}
     out = []
     for raw in lines:
         s = raw.strip()
@@ -46,6 +51,24 @@ def _transpile_body(lines: list[str], indent: str = "        ") -> list[str]:
             out.append(f"{indent}ui.showMessage({_transpile_say(s[4:].strip().strip('\"'))})")
         elif s.startswith("log "):
             out.append(f"{indent}print({_transpile_say(s[4:].strip().strip('\"'))})")
+        elif s.startswith("raycast(") and s.endswith(")"):
+            state["uses_raycast"] = True
+            dist = _transpile_expr(s[8:-1])
+            out.append(f"{indent}local _camPos = camera.getPosition()")
+            out.append(f"{indent}local _camDir = camera.viewportToWorldVector(util.vector2(0.5, 0.5))")
+            out.append(f"{indent}local _ray = nearby.castRenderingRay(_camPos, _camPos + _camDir * ({dist}), {{ ignore = self.object }})")
+        elif s.startswith("spawn(") and s.endswith(")"):
+            state["uses_spawn"] = True
+            args = [a.strip() for a in s[6:-1].split(",", 1)]
+            rec = _transpile_expr(args[0])
+            pos_expr = _transpile_expr(args[1]) if len(args) > 1 else "self.position"
+            out.append(f'{indent}core.sendGlobalEvent("_ChitSpawn", {{ recordId = {rec}, pos = {pos_expr}, cellName = self.cell and self.cell.name or "" }})')
+        elif s.startswith("give(") and s.endswith(")"):
+            state["uses_give"] = True
+            args = [a.strip() for a in s[5:-1].split(",", 1)]
+            rec = _transpile_expr(args[0])
+            cnt = _transpile_expr(args[1]) if len(args) > 1 else "1"
+            out.append(f'{indent}core.sendGlobalEvent("_ChitGive", {{ target = self.object, recordId = {rec}, count = {cnt} }})')
         elif s.startswith("native rumble(") and s.endswith(")"):
             out.append(f"{indent}if I.OpenMWNative and I.OpenMWNative.rumble then I.OpenMWNative.rumble({s[14:-1]}) end")
         elif s.startswith("native hitstop(") and s.endswith(")"):
@@ -65,7 +88,8 @@ def _transpile_body(lines: list[str], indent: str = "        ") -> list[str]:
     return out
 def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
     mod_name, version = default_mod, "1.0.0"
-    player_handlers, global_handlers, timers = [], [], []
+    player_handlers, global_handlers, timers, key_handlers = [], [], [], []
+    state = {"uses_raycast": False, "uses_spawn": False, "uses_give": False}
     lines, i = source.splitlines(), 0
     while i < len(lines):
         line = lines[i].strip()
@@ -88,19 +112,27 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
         if kind == "every":
             m_t = re.match(r'^([0-9.]+)s$', sig)
             if not m_t: raise ChitLangError(f"Invalid timer: '{sig}'")
-            timers.append((float(m_t.group(1)), _transpile_body(body, "            ")))
+            timers.append((float(m_t.group(1)), _transpile_body(body, "            ", state)))
         elif kind == "global_on":
             m_ev = re.match(r'^([A-Za-z_]\w*)(?:\(([^)]*)\))?$', sig)
             params = [p.strip() for p in (m_ev.group(2) or "").split(",") if p.strip()]
             unpack = [f"            local {p} = data and data.{p}" for p in params]
-            global_handlers.append((m_ev.group(1), unpack + _transpile_body(body, "            ")))
+            global_handlers.append((m_ev.group(1), unpack + _transpile_body(body, "            ", state)))
         else:
-            m_ev = re.match(r'^([A-Za-z_]\w*)(?:\(([^)]*)\))?$', sig)
-            params = [p.strip() for p in (m_ev.group(2) or "").split(",") if p.strip()]
-            player_handlers.append((m_ev.group(1), params, _transpile_body(body, "            ")))
+            m_key = re.match(r'^key\(\s*"([A-Za-z0-9_]+)"\s*\)$', sig)
+            if m_key:
+                key_handlers.append((m_key.group(1), _transpile_body(body, "                ", state)))
+            else:
+                m_ev = re.match(r'^([A-Za-z_]\w*)(?:\(([^)]*)\))?$', sig)
+                params = [p.strip() for p in (m_ev.group(2) or "").split(",") if p.strip()]
+                player_handlers.append((m_ev.group(1), params, _transpile_body(body, "            ", state)))
 
-    p_lua = [f"-- Generated by ChitLang ({mod_name} v{version})", "local core = require('openmw.core')", "local self = require('openmw.self')", "local types = require('openmw.types')", "local ui = require('openmw.ui')", "local I = require('openmw.interfaces')", ""]
+    p_lua = [f"-- Generated by ChitLang ({mod_name} v{version})", "local core = require('openmw.core')", "local self = require('openmw.self')", "local types = require('openmw.types')", "local ui = require('openmw.ui')", "local I = require('openmw.interfaces')"]
+    if key_handlers: p_lua.append("local input = require('openmw.input')")
+    if state["uses_raycast"]: p_lua += ["local nearby = require('openmw.nearby')", "local camera = require('openmw.camera')", "local util = require('openmw.util')"]
+    p_lua.append("")
     for idx, _ in enumerate(timers): p_lua.append(f"local _timer_{idx} = 0.0")
+
     frame_body, ev_map = [], {}
     for idx, (sec, tbody) in enumerate(timers):
         frame_body += [f"            _timer_{idx} = _timer_{idx} + dt", f"            if _timer_{idx} >= {sec} then", f"                _timer_{idx} = 0.0"] + ["    " + l for l in tbody] + ["            end"]
@@ -118,9 +150,27 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
 
     p_lua += ["return {", "    engineHandlers = {"]
     if frame_body: p_lua += ["        onUpdate = function(dt)"] + frame_body + ["        end,"]
+    if key_handlers:
+        p_lua.append("        onKeyPress = function(key)")
+        for kname, kbody in key_handlers:
+            p_lua += [f"            if key.code == input.KEY.{kname} then"] + kbody + ["            end"]
+        p_lua.append("        end,")
     p_lua += ["    },", "    eventHandlers = {"]
     for ev_k, ev_b in ev_map.items(): p_lua += [f"        {ev_k} = function(data)"] + ev_b + ["        end,"]
     p_lua += ["    }", "}"]
+
+    if state["uses_spawn"]:
+        global_handlers.append(("_ChitSpawn", [
+            "            if not data or not data.recordId then return end",
+            "            local obj = world.createObject(tostring(data.recordId), 1)",
+            "            if obj and obj:isValid() then obj:teleport(tostring(data.cellName or ''), data.pos) end"
+        ]))
+    if state["uses_give"]:
+        global_handlers.append(("_ChitGive", [
+            "            if not data or not data.target or not data.target:isValid() or not data.recordId then return end",
+            "            local item = world.createObject(tostring(data.recordId), tonumber(data.count) or 1)",
+            "            if item and item:isValid() then item:moveInto(types.Actor.inventory(data.target)) end"
+        ]))
 
     g_lua = [f"-- Generated by ChitLang ({mod_name} v{version} - Global)", "local world = require('openmw.world')", "local types = require('openmw.types')", "return {", "    eventHandlers = {"]
     for ev_k, ev_b in global_handlers: g_lua += [f"        {ev_k} = function(data)"] + ev_b + ["        end,"]
