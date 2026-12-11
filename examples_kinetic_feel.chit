@@ -45,7 +45,7 @@ on hit(attacker, target, dmg):
     native.hitstop(math.clamp(stop_ms, 25, 75))
     say "Impulse {imp}N @ {math.round(native.fps(), 0)} FPS ({math.round(dt_ms, 1)} ms)"
 
-on key("C"):
+on key("Semicolon"):
     raycast(1200)
     if ray.hit:
         world.spawn_at("scamp", ray.pos)
@@ -59,17 +59,17 @@ on key("Period"):
     native.banner("KINETIC SHOCKWAVE: {len(enemies)} HIT", 1.8)
     say "Frontal shockwave hit {len(enemies)} targets!"
 
-on key("C"):
+on key("V"):
     raycast(750)
     if ray.hit and ray.target:
         raw_lua:
             local _util = require('openmw.util')
             local _amb = require('openmw.ambient')
-            if types.Actor.objectIsInstance(ray.target) then
-                core.vfx.spawn('meshes/e/magic_hit_mysticism.nif', ray.target.position + _util.vector3(0, 0, 65))
+            if types.Actor.objectIsInstance(_ray.hitObject) then
+                core.vfx.spawn('meshes/e/magic_hit_mysticism.nif', _ray.hitObject.position + _util.vector3(0, 0, 65))
                 _amb.playSound('mysticism hit')
-                inventory.snatch_from(ray.target)
-                ui.showMessage("TELEKINETIC SNATCH: Lifted item from " .. tostring(ray.target.recordId) .. "!")
+                inventory.snatch_from(_ray.hitObject)
+                ui.showMessage("TELEKINETIC SNATCH: Lifted item from " .. tostring(_ray.hitObject.recordId) .. "!")
             else
                 ui.showMessage("Aim at an NPC or creature to Tele-Snatch!")
             end
