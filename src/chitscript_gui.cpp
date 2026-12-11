@@ -35,6 +35,7 @@ namespace fs = std::filesystem;
 #define IDC_CFG_EDIT    1020
 #define IDC_OMWLOG_EDIT 1021
 #define IDC_STATUS_BAR  1022
+#define IDC_BTN_AUTOFIX 1023
 
 static HWND g_hWnd = nullptr, g_hTab = nullptr, g_hPath = nullptr, g_hCode = nullptr, g_hLog = nullptr;
 static HWND g_hBtnNew = nullptr, g_hBtnOpen = nullptr, g_hBtnSave = nullptr;
@@ -42,7 +43,7 @@ static HWND g_hBtnFmt = nullptr, g_hBtnLint = nullptr, g_hBtnAudit = nullptr, g_
 static HWND g_hBtnBuild = nullptr, g_hBtnDev = nullptr, g_hBtnDoctor = nullptr;
 static HWND g_hLive = nullptr, g_hBtnReload = nullptr, g_hLuaInj = nullptr, g_hBtnInj = nullptr;
 static int g_activeTab = 0;
-static HWND g_hBtnPack = nullptr, g_hCfg = nullptr, g_hOmwLog = nullptr, g_hStatus = nullptr;
+static HWND g_hBtnPack = nullptr, g_hCfg = nullptr, g_hOmwLog = nullptr, g_hStatus = nullptr, g_hBtnAutofix = nullptr;
 static WNDPROC g_origCodeProc = nullptr;
 static UINT g_findMsg = 0;
 static FINDREPLACEA g_fr{};
@@ -305,7 +306,7 @@ static void UpdateCursorStatus() {
     SendMessageA(g_hCode, EM_EXGETSEL, 0, (LPARAM)&cr);
     LRESULT ln = SendMessageA(g_hCode, EM_EXLINEFROMCHAR, 0, (LPARAM)cr.cpMin);
     LRESULT lineStart = SendMessageA(g_hCode, EM_LINEINDEX, (WPARAM)ln, 0);
-    std::string st = "  Ln " + std::to_string((long)ln + 1) + ", Col " + std::to_string((long)(cr.cpMin - lineStart) + 1) + "   |   ChitLang v4.0.0 (Pure C++20)   |   Ctrl+S Save | Ctrl+F Find | Ctrl+L Lint | F5 Build & Launch";
+    std::string st = "  Ln " + std::to_string((long)ln + 1) + ", Col " + std::to_string((long)(cr.cpMin - lineStart) + 1) + "   |   ChitLang v5.0.0 (Pure C++20)   |   Ctrl+S Save | Ctrl+F Find | Ctrl+L Lint | F5 Build & Launch";
     SetWindowTextA(g_hStatus, st.c_str());
 }
 
@@ -369,7 +370,8 @@ static void LayoutControls(int w, int h) {
     MoveWindow(g_hBtnAudit,  206, btnY, 102, 26, TRUE);
     MoveWindow(g_hBtnEmit,   314, btnY, 96, 26, TRUE);
     MoveWindow(g_hBtnDoctor, 416, btnY, 104, 26, TRUE);
-    MoveWindow(g_hBtnPack,   526,     btnY, 102, 26, TRUE);
+    MoveWindow(g_hBtnPack,    526,     btnY, 96, 26, TRUE);
+    MoveWindow(g_hBtnAutofix, 628,     btnY, 108, 26, TRUE);
     MoveWindow(g_hBtnBuild,  w - 246, btnY, 110, 26, TRUE);
     MoveWindow(g_hBtnDev,    w - 130, btnY, 120, 26, TRUE);
 
@@ -421,10 +423,12 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hBtnAudit  = CreateWindowExA(0, "BUTTON", "Audit 100/100",  WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUDIT, nullptr, nullptr);
             g_hBtnEmit   = CreateWindowExA(0, "BUTTON", "Emit Lua",       WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_EMIT, nullptr, nullptr);
             g_hBtnDoctor = CreateWindowExA(0, "BUTTON", "Doctor CFG",     WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DOCTOR, nullptr, nullptr);
-            g_hBtnPack   = CreateWindowExA(0, "BUTTON", "Package ZIP",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
+            g_hBtnPack    = CreateWindowExA(0, "BUTTON", "Package ZIP",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
+            g_hBtnAutofix = CreateWindowExA(0, "BUTTON", "Engine AutoFix", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUTOFIX, nullptr, nullptr);
+            SendMessageA(g_hBtnAutofix, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             g_hCfg       = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
             g_hOmwLog    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
-            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v4.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
+            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v5.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
             g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
             SendMessageA(g_hBtnPack, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SendMessageA(g_hCfg, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
@@ -448,7 +452,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hCode, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hLog,  WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
 
-            AppendLog("ChitLang Studio v4.0.0 -- Native C++20 OpenMW Compiler & IDE");
+            AppendLog("ChitLang Studio v5.0.0 -- Native C++20 OpenMW Compiler & IDE");
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;
@@ -477,7 +481,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
                 g_activeTab = TabCtrl_GetCurSel(g_hTab);
                 int showEd = (g_activeTab == 0) ? SW_SHOW : SW_HIDE;
                 int showLv = (g_activeTab == 1) ? SW_SHOW : SW_HIDE;
-                for (HWND c : { g_hPath, g_hBtnNew, g_hBtnOpen, g_hBtnSave, g_hCode, g_hLog, g_hBtnFmt, g_hBtnLint, g_hBtnAudit, g_hBtnEmit, g_hBtnDoctor, g_hBtnPack, g_hBtnBuild, g_hBtnDev }) {
+                for (HWND c : { g_hPath, g_hBtnNew, g_hBtnOpen, g_hBtnSave, g_hCode, g_hLog, g_hBtnFmt, g_hBtnLint, g_hBtnAudit, g_hBtnEmit, g_hBtnDoctor, g_hBtnPack, g_hBtnAutofix, g_hBtnBuild, g_hBtnDev }) {
                     ShowWindow(c, showEd);
                 }
                 ShowWindow(g_hLive, showLv);
@@ -509,6 +513,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             else if (id == IDC_BTN_EMIT) RunChitCommand("emit");
             else if (id == IDC_BTN_DOCTOR) RunChitCommand("doctor");
             else if (id == IDC_BTN_PACK) RunChitCommand("pack");
+            else if (id == IDC_BTN_AUTOFIX) RunChitCommand("autofix");
             else if (id == IDC_BTN_RELOAD) SendOpenMWPluginCmd("reload_all");
             else if (id == IDC_BTN_INJECT) { std::string snip = GetWinText(g_hLuaInj); if (!snip.empty()) { SendOpenMWPluginCmd("EvalLua|" + snip); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); } }
             else if (id == IDC_BTN_BUILD) RunChitCommand("build");
@@ -581,7 +586,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     wc.lpszClassName = "ChitScriptNativeGuiClass";
     RegisterClassExA(&wc);
 
-    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v4.0.0 -- Native C++20 OpenMW Studio (Dark IDE)",
+    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v5.0.0 -- Native C++20 OpenMW Studio (Dark IDE)",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);

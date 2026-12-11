@@ -247,8 +247,62 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             extraEntity += "    train_" + al + " = function(t, v) if t and t:isValid() then local s = types.NPC.stats.skills." + omw + "(t); s.base = s.base + (tonumber(v) or 1) end end,\n";
         }
         auto& mutDb = const_cast<std::unordered_map<std::string, StdModule>&>(db);
+        static const std::vector<std::string> kEffects100 = {
+            "waterbreathing","swiftswim","waterwalking","shield","fireshield","lightningshield","frostshield",
+            "burden","feather","jump","levitate","slowfall","lock","open","firedamage","shockdamage","frostdamage",
+            "drainattribute","drainhealth","drainmagicka","drainfatigue","drainskill","damageattribute","damagehealth",
+            "damagemagicka","damagefatigue","damageskill","poison","weaknesstofire","weaknesstofrost","weaknesstoshock",
+            "weaknesstomagicka","weaknesstocommondisease","weaknesstoblightdisease","weaknesstocorprus","weaknesstopoison",
+            "weaknesstonormalweapons","disintegrateweapon","disintegratearmor","invisibility","chameleon","light",
+            "sanctuary","nighteye","charm","paralyze","silence","blind","sound","calmhumanoid","calmcreature",
+            "frenzyhumanoid","frenzycreature","demoralizehumanoid","demoralizecreature","rallyhumanoid","rallycreature",
+            "dispel","soultrap","telekinesis","mark","recall","divineintervention","almsiviintervention","detectanimal",
+            "detectenchantment","detectkey","spellabsorption","reflect","curecommondisease","cureblightdisease",
+            "curecorprusdisease","curepoison","cureparalyzation","restoreattribute","restorehealth","restoremagicka",
+            "restorefatigue","restoreskill","fortifyattribute","fortifyhealth","fortifymagicka","fortifyfatigue",
+            "fortifyskill","fortifymaximummagicka","absorbattribute","absorbhealth","absorbmagicka","absorbfatigue",
+            "absorbskill","resistfire","resistfrost","resistshock","resistmagicka","resistcommondisease",
+            "resistblightdisease","resistcorprusdisease","resistpoison","resistnormalweapons","resistparalysis"
+        };
+        for (const auto& ef : kEffects100) {
+            extraEntity += "    has_" + ef + " = function(t) return (t ~= nil and t:isValid() and (types.Actor.activeEffects(t):getEffect('" + ef + "').magnitude or 0) > 0) end,\n";
+            extraEntity += "    get_" + ef + " = function(t) return (t ~= nil and t:isValid()) and (types.Actor.activeEffects(t):getEffect('" + ef + "').magnitude or 0) or 0 end,\n";
+        }
         size_t pos = mutDb["entity"].playerLua.rfind("}");
         if (pos != std::string::npos) mutDb["entity"].playerLua.insert(pos, extraEntity);
+
+        mutDb["quest"] = {
+            {},
+            "local quest = {\n"
+            "    stage = function(id) local q = types.Player.quests(self)[tostring(id)]; return q and q.stage or 0 end,\n"
+            "    advance = function(id, st) local q = types.Player.quests(self)[tostring(id)]; if q then q:addJournalEntry(tonumber(st) or 10) end end,\n"
+            "    complete = function(id, st) local q = types.Player.quests(self)[tostring(id)]; if q then q:addJournalEntry(tonumber(st) or 100); q.finished = true end end,\n"
+            "    is_done = function(id) local q = types.Player.quests(self)[tostring(id)]; return q ~= nil and q.finished == true end,\n"
+            "    add_topic = function(tp) if types.Player.addTopic then types.Player.addTopic(self, tostring(tp)) end end,\n"
+            "}",
+            {}
+        };
+        mutDb["faction"] = {
+            {},
+            "local faction = {\n"
+            "    rank = function(id) return types.NPC.getFactionRank and types.NPC.getFactionRank(self, tostring(id)) or 0 end,\n"
+            "    rep = function(id) return types.NPC.getFactionReputation and types.NPC.getFactionReputation(self, tostring(id)) or 0 end,\n"
+            "    join = function(id) if types.NPC.joinFaction then types.NPC.joinFaction(self, tostring(id)) end end,\n"
+            "    promote = function(id) if types.NPC.modFactionRank then types.NPC.modFactionRank(self, tostring(id), 1) end end,\n"
+            "    expel = function(id) if types.NPC.expel then types.NPC.expel(self, tostring(id)) end end,\n"
+            "}",
+            {}
+        };
+        mutDb["audio"] = {
+            {},
+            "local audio = {\n"
+            "    play = function(id) require('openmw.ambient').playSound(tostring(id)) end,\n"
+            "    music = function(p) if require('openmw.ambient').streamMusic then require('openmw.ambient').streamMusic(tostring(p)) end end,\n"
+            "    stop_music = function() if require('openmw.ambient').stopMusic then require('openmw.ambient').stopMusic() end end,\n"
+            "    is_playing = function(id) return require('openmw.ambient').isSoundPlaying and require('openmw.ambient').isSoundPlaying(tostring(id)) or false end,\n"
+            "}",
+            {}
+        };
     }
     return db;
 }
@@ -347,6 +401,39 @@ static std::string ExpandPlayerTerms(std::string s) {
         for (const auto& [alias, eff] : kEffects) {
             m.push_back({"player." + alias, "(types.Actor.activeEffects(self):getEffect('" + eff + "').magnitude or 0)"});
             m.push_back({"target." + alias, "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and (types.Actor.activeEffects(_ray.hitObject):getEffect('" + eff + "').magnitude or 0) or 0)"});
+        }
+        static const std::vector<std::string> kAll45Effects = {
+            "waterbreathing","swiftswim","waterwalking","shield","fireshield","lightningshield","frostshield",
+            "burden","feather","jump","levitate","slowfall","lock","open","firedamage","shockdamage","frostdamage",
+            "drainattribute","drainhealth","drainmagicka","drainfatigue","drainskill","damageattribute","damagehealth",
+            "damagemagicka","damagefatigue","damageskill","poison","weaknesstofire","weaknesstofrost","weaknesstoshock",
+            "weaknesstomagicka","weaknesstocommondisease","weaknesstoblightdisease","weaknesstocorprus","weaknesstopoison",
+            "weaknesstonormalweapons","disintegrateweapon","disintegratearmor","invisibility","chameleon","light",
+            "sanctuary","nighteye","charm","paralyze","silence","blind","sound","calmhumanoid","calmcreature",
+            "frenzyhumanoid","frenzycreature","demoralizehumanoid","demoralizecreature","rallyhumanoid","rallycreature",
+            "dispel","soultrap","telekinesis","mark","recall","divineintervention","almsiviintervention","detectanimal",
+            "detectenchantment","detectkey","spellabsorption","reflect","curecommondisease","cureblightdisease",
+            "curecorprusdisease","curepoison","cureparalyzation","restoreattribute","restorehealth","restoremagicka",
+            "restorefatigue","restoreskill","fortifyattribute","fortifyhealth","fortifymagicka","fortifyfatigue",
+            "fortifyskill","fortifymaximummagicka","absorbattribute","absorbhealth","absorbmagicka","absorbfatigue",
+            "absorbskill","resistfire","resistfrost","resistshock","resistmagicka","resistcommondisease",
+            "resistblightdisease","resistcorprusdisease","resistpoison","resistnormalweapons","resistparalysis"
+        };
+        for (const auto& ef : kAll45Effects) {
+            m.push_back({"player.effect_" + ef, "(types.Actor.activeEffects(self):getEffect('" + ef + "').magnitude or 0)"});
+            m.push_back({"player.has_" + ef, "((types.Actor.activeEffects(self):getEffect('" + ef + "').magnitude or 0) > 0)"});
+            m.push_back({"target.effect_" + ef, "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and (types.Actor.activeEffects(_ray.hitObject):getEffect('" + ef + "').magnitude or 0) or 0)"});
+            m.push_back({"target.has_" + ef, "(_ray ~= nil and _ray.hitObject ~= nil and types.Actor.objectIsInstance(_ray.hitObject) and (types.Actor.activeEffects(_ray.hitObject):getEffect('" + ef + "').magnitude or 0) > 0)"});
+        }
+        static const std::vector<std::pair<std::string, std::string>> kFactions = {
+            {"fighters_guild","fighters guild"},{"mages_guild","mages guild"},{"thieves_guild","thieves guild"},
+            {"morag_tong","morag tong"},{"telvanni","telvanni"},{"hlaalu","hlaalu"},{"redoran","redoran"},
+            {"imperial_legion","imperial legion"},{"imperial_cult","imperial cult"},{"tribunal_temple","tribunal temple"},
+            {"blades","blades"},{"ashlanders","ashlanders"},{"east_empire","east empire company"},{"census_excise","census and excise"}
+        };
+        for (const auto& [al, fid] : kFactions) {
+            m.push_back({"player." + al + "_rank", "(types.NPC.getFactionRank and types.NPC.getFactionRank(self, '" + fid + "') or 0)"});
+            m.push_back({"player." + al + "_rep", "(types.NPC.getFactionReputation and types.NPC.getFactionReputation(self, '" + fid + "') or 0)"});
         }
         std::sort(m.begin(), m.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
         return m;
@@ -760,6 +847,45 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
             out.push_back(luaInd + "if combat and combat.disarm then combat.disarm(" + TranspileExpr(s.substr(7)) + ") end");
         } else if (std::regex_match(s, m, std::regex(R"RX(^stagger\s+(.+?)(?:,\s*(.+))?$)RX"))) {
             out.push_back(luaInd + "if combat and combat.stagger then combat.stagger(" + TranspileExpr(m[1].str()) + ", " + (m[2].matched ? TranspileExpr(m[2].str()) : "1.2") + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^journal\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "do local _q = types.Player.quests(self)[tostring(" + TranspileExpr(m[1].str()) + ")]; if _q then _q:addJournalEntry(tonumber(" + TranspileExpr(m[2].str()) + ") or 10) end end");
+        } else if (s.rfind("add_topic ", 0) == 0) {
+            out.push_back(luaInd + "if types.Player.addTopic then types.Player.addTopic(self, tostring(" + TranspileExpr(s.substr(10)) + ")) end");
+        } else if (s.rfind("join_faction ", 0) == 0) {
+            out.push_back(luaInd + "if types.NPC.joinFaction then types.NPC.joinFaction(self, tostring(" + TranspileExpr(s.substr(13)) + ")) end");
+        } else if (s.rfind("promote ", 0) == 0) {
+            out.push_back(luaInd + "if types.NPC.modFactionRank then types.NPC.modFactionRank(self, tostring(" + TranspileExpr(s.substr(8)) + "), 1) end");
+        } else if (s.rfind("bounty ", 0) == 0) {
+            out.push_back(luaInd + "if types.Player.setCrimeLevel then types.Player.setCrimeLevel(self, types.Player.getCrimeLevel(self) + (tonumber(" + TranspileExpr(s.substr(7)) + ") or 0)) end");
+        } else if (s == "clear_bounty") {
+            out.push_back(luaInd + "if types.Player.setCrimeLevel then types.Player.setCrimeLevel(self, 0) end");
+        } else if (s == "mark") {
+            out.push_back(luaInd + "_G._chitMarkCell = (self.cell and self.cell.name) or ''; _G._chitMarkPos = self.position; ui.showMessage('Mark set.')");
+        } else if (s == "recall") {
+            out.push_back(luaInd + "if _G._chitMarkPos then core.sendGlobalEvent('_ChitStdTeleport', { target = self.object, cell = _G._chitMarkCell or '', pos = _G._chitMarkPos }) end");
+        } else if (s == "almsivi") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTeleport', { target = self.object, cell = 'Balmora, Temple', pos = require('openmw.util').vector3(0, 0, 128) })");
+        } else if (s == "divine") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTeleport', { target = self.object, cell = 'Pelagiad, Fort Pelagiad', pos = require('openmw.util').vector3(0, 0, 128) })");
+        } else if (s == "levitate_on") {
+            out.push_back(luaInd + "if types.Actor.spells then pcall(function() types.Actor.spells(self):add('levitate') end) end");
+        } else if (s == "levitate_off") {
+            out.push_back(luaInd + "if types.Actor.spells then pcall(function() types.Actor.spells(self):remove('levitate') end) end");
+        } else if (s == "waterwalk_on") {
+            out.push_back(luaInd + "if types.Actor.spells then pcall(function() types.Actor.spells(self):add('water walking') end) end");
+        } else if (s == "waterwalk_off") {
+            out.push_back(luaInd + "if types.Actor.spells then pcall(function() types.Actor.spells(self):remove('water walking') end) end");
+        } else if (s == "invis_on") {
+            out.push_back(luaInd + "if types.Actor.spells then pcall(function() types.Actor.spells(self):add('invisibility') end) end");
+        } else if (s == "invis_off") {
+            out.push_back(luaInd + "if types.Actor.spells then pcall(function() types.Actor.spells(self):remove('invisibility') end) end");
+        } else if (s.rfind("sfx_", 0) == 0) {
+            std::string snd = s.substr(4);
+            std::replace(snd.begin(), snd.end(), '_', ' ');
+            out.push_back(luaInd + "require('openmw.ambient').playSound('" + snd + "')");
+        } else if (s.rfind("vfx_", 0) == 0) {
+            std::string msh = s.substr(4);
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdVfx', { mesh = 'meshes/e/" + msh + ".nif', pos = self.position })");
         } else if (s.rfind("heal ", 0) == 0) {
             std::string amt = TranspileExpr(s.substr(5));
             out.push_back(luaInd + "do local _h = types.Actor.stats.dynamic.health(self); _h.current = math.min(_h.base, _h.current + (" + amt + ")) end");
@@ -1196,7 +1322,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v4.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v5.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -1289,6 +1415,74 @@ int main(int argc, char** argv) {
             fs::remove_all(tmpRoot);
             BuildChitFile(src, tmpRoot);
             std::puts(("[LINT] " + src.filename().string() + " passed compiler check (" + std::to_string(warnings) + " style warnings)").c_str());
+        } else if (a1 == "compile-lua") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : (fs::current_path() / "dist_lua");
+            BuildChitFile(src, outDir);
+            std::puts(("[COMPILE-LUA] Emitted standalone OpenMW 0.51+ Lua mod package -> " + outDir.string()).c_str());
+        } else if (a1 == "compile-cpp") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            std::string modN = src.stem().string();
+            fs::path outDll = (argc >= 4) ? fs::path(argv[3]) : (fs::current_path() / "dist" / (modN + "_Native.dll"));
+            fs::create_directories(outDll.parent_path());
+            fs::path tmpCpp = fs::temp_directory_path() / (modN + "_StandaloneNative.cpp");
+            std::string dllCode =
+                "#include <cstdint>\n#include <cstdio>\n"
+                "struct OpenMWPluginAPI { uint32_t abi; void(*Log)(const char*, ...); void(*Set)(const char*, const char*); const char*(*Get)(const char*); void(*RegCmd)(const char*, void(*)(const char*)); };\n"
+                "extern \"C\" __declspec(dllexport) bool OpenMWPlugin_Init(const OpenMWPluginAPI* api) {\n"
+                "    if (api && api->Log) api->Log(\"[ChitLang C++20] Loaded native plugin %s\", \"" + modN + "\");\n"
+                "    if (api && api->Set) api->Set(\"chit.plugin." + modN + "\", \"active\");\n"
+                "    return true;\n}\n";
+            WriteTextFile(tmpCpp, dllCode);
+            std::string cmd = "x86_64-w64-mingw32-g++ -O3 -s -std=c++20 -shared \"" + tmpCpp.string() + "\" -o \"" + outDll.string() + "\"";
+            if (std::system(cmd.c_str()) != 0) throw std::runtime_error("Failed compiling native C++20 DLL: " + outDll.string());
+            std::puts(("[COMPILE-CPP] Built native C++20 OpenMW DLL -> " + outDll.string()).c_str());
+        } else if (a1 == "compile-omwscripts") {
+            if (argc < 3) throw std::runtime_error("Missing <mod_folder> argument");
+            fs::path modDir = argv[2];
+            std::string modN = modDir.filename().string();
+            std::string omw;
+            if (fs::exists(modDir / "scripts" / modN / "player.lua")) omw += "PLAYER: scripts/" + modN + "/player.lua\n";
+            if (fs::exists(modDir / "scripts" / modN / "global.lua")) omw += "GLOBAL: scripts/" + modN + "/global.lua\n";
+            if (!omw.empty()) {
+                WriteTextFile(modDir / (modN + ".omwscripts"), omw);
+                std::puts(("[COMPILE-OMWSCRIPTS] Generated " + (modDir / (modN + ".omwscripts")).string()).c_str());
+            }
+        } else if (a1 == "autofix") {
+            fs::path targetDir = (argc >= 3) ? fs::path(argv[2]) : fs::current_path();
+            int fixedFiles = 0, fixedRules = 0;
+            for (auto& entry : fs::recursive_directory_iterator(targetDir)) {
+                if (!entry.is_regular_file()) continue;
+                std::string ext = entry.path().extension().string();
+                if (ext != ".lua" && ext != ".omwscripts" && ext != ".yaml" && ext != ".cfg") continue;
+                std::ifstream in(entry.path(), std::ios::binary);
+                std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                in.close();
+                std::string orig = raw;
+                if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) {
+                    raw.erase(0, 3); fixedRules++;
+                }
+                if (ext == ".lua") {
+                    for (const auto& [bad, good] : std::vector<std::pair<std::string,std::string>>{
+                        {"OnUpdate","onUpdate"},{"OnInit","onInit"},{"OnSave","onSave"},{"OnLoad","onLoad"},
+                        {"OnKeyPress","onKeyPress"},{"OnKeyRelease","onKeyRelease"},{"ShortBlade","shortblade"},
+                        {"LongBlade","longblade"},{"BluntWeapon","bluntweapon"},{"HeavyArmor","heavyarmor"},
+                        {"LightArmor","lightarmor"},{"MediumArmor","mediumarmor"},{"HandToHand","handtohand"}
+                    }) {
+                        size_t p = 0;
+                        while ((p = raw.find(bad, p)) != std::string::npos) {
+                            raw.replace(p, bad.size(), good); p += good.size(); fixedRules++;
+                        }
+                    }
+                }
+                if (raw != orig) {
+                    WriteTextFile(entry.path(), raw);
+                    fixedFiles++;
+                }
+            }
+            std::puts(("[AUTOFIX] Scanned " + targetDir.string() + " | Fixed " + std::to_string(fixedRules) + " issues across " + std::to_string(fixedFiles) + " files!").c_str());
         } else if (a1 == "stats") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
             fs::path src = argv[2];
