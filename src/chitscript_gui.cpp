@@ -89,7 +89,7 @@ static void HighlightChitSyntax() {
     static const std::unordered_set<std::string> kws = {
         "mod", "version", "import", "from", "include", "class", "def", "return",
         "if", "elif", "else", "for", "in", "while", "guard", "say", "state",
-        "match", "case", "const", "enum", "unless", "until", "repeat", "break", "spawn", "sound", "vfx", "give", "take", "heal", "banner", "and", "or", "not", "True", "False", "None", "self"
+        "match", "case", "const", "enum", "unless", "until", "repeat", "break", "spawn", "sound", "vfx", "give", "take", "heal", "banner", "damage", "knockback", "push", "shake", "rumble", "hitstop", "restore_magicka", "restore_fatigue", "teleport", "set_scale", "notify", "log", "broadcast", "cap_fps", "and", "or", "not", "True", "False", "None", "self"
     };
     static const std::unordered_set<std::string> natives = { "cpp_native", "raw_lua" };
     static const std::unordered_set<std::string> stdmods = {
@@ -331,7 +331,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hCode, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hLog,  WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
 
-            AppendLog("ChitLang Studio v2.12.0 -- Native C++20 OpenMW Compiler & IDE");
+            AppendLog("ChitLang Studio v2.15.0 -- Native C++20 OpenMW Compiler & IDE");
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;
@@ -444,7 +444,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     wc.lpszClassName = "ChitScriptNativeGuiClass";
     RegisterClassExA(&wc);
 
-    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v2.12.0 -- Native C++20 OpenMW Studio (Dark IDE)",
+    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v2.15.0 -- Native C++20 OpenMW Studio (Dark IDE)",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);
