@@ -146,4 +146,65 @@ local events = {
     end,
 }""",
     },
+
+    "ui": {
+        "player_requires": ["local util = require('openmw.util')"],
+        "player_lua": """
+local _chitWidgets = {}
+local ui_lib = {
+    text = function(id, x, y, msg, size)
+        local k = tostring(id)
+        if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end) end
+        _chitWidgets[k] = ui.create({
+            layer = 'HUD',
+            props = { position = util.vector2(x or 20, y or 20), anchor = util.vector2(0, 0) },
+            content = ui.content({
+                { type = ui.TYPE.Text, props = { text = tostring(msg or ""), textSize = size or 16, textColor = util.color.rgb(0.95, 0.95, 0.95) } }
+            })
+        })
+    end,
+    bar = function(id, x, y, w, h, pct)
+        local k = tostring(id)
+        local fillW = math.floor((w or 160) * math.min(1.0, math.max(0.0, tonumber(pct) or 0)))
+        if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end) end
+        _chitWidgets[k] = ui.create({
+            layer = 'HUD',
+            props = { position = util.vector2(x or 20, y or 44), size = util.vector2(w or 160, h or 10) },
+            content = ui.content({
+                { type = ui.TYPE.Image, props = { resource = ui.texture({ path = 'white' }), size = util.vector2(w or 160, h or 10), color = util.color.rgba(0.08, 0.10, 0.14, 0.85) } },
+                { type = ui.TYPE.Image, props = { resource = ui.texture({ path = 'white' }), size = util.vector2(fillW, h or 10), color = util.color.rgba(0.25, 0.78, 1.0, 0.95) } }
+            })
+        })
+    end,
+    clear = function(id)
+        local k = tostring(id)
+        if _chitWidgets[k] then pcall(function() _chitWidgets[k]:destroy() end); _chitWidgets[k] = nil end
+    end,
+}""",
+    },
+    "inventory": {
+        "player_requires": [],
+        "player_lua": """
+local inventory = {
+    count = function(recordId)
+        return types.Actor.inventory(self):countOf(tostring(recordId))
+    end,
+    gold = function()
+        return types.Actor.inventory(self):countOf("gold_001")
+    end,
+    has = function(recordId)
+        return types.Actor.inventory(self):countOf(tostring(recordId)) > 0
+    end,
+    remove = function(recordId, count)
+        core.sendGlobalEvent("_ChitInvRemove", { target = self.object, recordId = tostring(recordId), count = tonumber(count) or 1 })
+    end,
+}""",
+        "global_handlers": {
+            "_ChitInvRemove": [
+                "            if not data or not data.target or not data.target:isValid() or not data.recordId then return end",
+                "            local item = types.Actor.inventory(data.target):find(data.recordId)",
+                "            if item and item:isValid() then item:remove(tonumber(data.count) or 1) end",
+            ],
+        },
+    },
 }

@@ -203,11 +203,26 @@ def _compile_stmt_list(items: list[tuple[int, str]], base_indent: int, lua_inden
             out.append(f"{lua_indent}{_transpile_expr(s)}")
         i = next_i
     return out
-def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
+def _expand_includes(source: str, base_dir: pathlib.Path | None = None, seen: set | None = None) -> str:
+    seen = seen if seen is not None else set()
+    out = []
+    for line in source.splitlines():
+        m_inc = re.match(r'^include\s+"([^"]+)"$', line.strip())
+        if m_inc and base_dir:
+            inc_path = (base_dir / m_inc.group(1)).resolve()
+            if inc_path.exists() and str(inc_path) not in seen:
+                seen.add(str(inc_path))
+                out.append(_expand_includes(inc_path.read_text(encoding="utf-8"), inc_path.parent, seen))
+                continue
+        out.append(line)
+    return "\n".join(out)
+
+def compile_chit(source: str, default_mod: str = "ChitLangMod", base_dir: pathlib.Path | None = None) -> dict:
+    source = _expand_includes(source, base_dir)
     mod_name, version = default_mod, "1.0.0"
     state_defaults, state_vars = {}, set()
     imported_mods, from_imports = [], []
-    helper_funcs, player_handlers, global_handlers, timers, key_handlers = [], [], [], [], []
+    helper_funcs, class_defs, cpp_funcs, player_handlers, global_handlers, timers, key_handlers = [], [], [], [], [], [], []
     state = {"uses_raycast": False, "uses_spawn": False, "uses_give": False, "uses_ambient": False, "uses_damage": False}
 
     items = _parse_indented_blocks(source.splitlines())
@@ -254,6 +269,35 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
             j += 1
         i = j
 
+        m_cls = re.match(r'^class\s+([A-Za-z_]\w*):$', s)
+        if m_cls:
+            cname = m_cls.group(1)
+            methods = []
+            k = 0
+            while k < len(children):
+                m_ind, m_sig = children[k]
+                m_fn = re.match(r'^def\s+([A-Za-z_]\w*)\(([^)]*)\):$', m_sig)
+                if m_fn:
+                    mbody_items = []
+                    m_next = k + 1
+                    while m_next < len(children) and children[m_next][0] > m_ind:
+                        mbody_items.append(children[m_next])
+                        m_next += 1
+                    mbody = _compile_stmt_list(mbody_items, m_ind + 1, "    ", state, state_vars)
+                    methods.append((m_fn.group(1), m_fn.group(2), mbody))
+                    k = m_next
+                else:
+                    k += 1
+            class_defs.append((cname, methods))
+            continue
+
+        m_cpp = re.match(r'^cpp_native\s+([A-Za-z_]\w*)\(([^)]*)\):$', s)
+        if m_cpp:
+            cpp_name, cpp_args = m_cpp.group(1), m_cpp.group(2)
+            cpp_lines = [c_str for _, c_str in children]
+            cpp_funcs.append((cpp_name, cpp_args, cpp_lines))
+            continue
+
         m_def = re.match(r'^def\s+([A-Za-z_]\w*)\(([^)]*)\):$', s)
         if m_def:
             fn_name, fn_args = m_def.group(1), m_def.group(2)
@@ -297,14 +341,25 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
         for gh_k, gh_b in spec.get("global_handlers", {}).items():
             global_handlers.append((gh_k, gh_b))
     for mod_tok, sym in from_imports:
-        alias = "math_lib" if mod_tok == "math" else mod_tok
+        alias = "math_lib" if mod_tok == "math" else ("ui_lib" if mod_tok == "ui" else mod_tok)
         p_lua.append(f"local {sym} = {alias}.{sym}")
     if "math" in imported_mods:
         p_lua.append("for _k, _v in pairs(math_lib) do math[_k] = _v end")
+    if "ui" in imported_mods:
+        p_lua.append("for _k, _v in pairs(ui_lib) do ui[_k] = _v end")
     if state_defaults:
         init_fields = ", ".join(f"{k} = {v}" for k, v in state_defaults.items())
         p_lua.append(f"local _state = {{ {init_fields} }}")
     for idx, _ in enumerate(timers): p_lua.append(f"local _timer_{idx} = 0.0")
+    for cname, methods in class_defs:
+        p_lua += [f"local {cname} = {{}}", f"{cname}.__index = {cname}"]
+        for mname, margs, mbody in methods:
+            if mname == "__init__":
+                init_args = ", ".join([a.strip() for a in margs.split(",") if a.strip() and a.strip() != "self"])
+                p_lua += [f"function {cname}.new({init_args})", f"    local self = setmetatable({{}}, {cname})"] + mbody + ["    return self", "end"]
+            else:
+                p_lua += [f"function {cname}:{mname}({', '.join([a.strip() for a in margs.split(',') if a.strip() and a.strip() != 'self'])})"] + mbody + ["end"]
+        p_lua.append("")
     for fn_name, fn_args, fn_body in helper_funcs:
         p_lua += [f"local function {fn_name}({fn_args})"] + fn_body + ["end", ""]
 
@@ -351,7 +406,7 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
     return {"mod_name": mod_name, "version": version, "player_lua": "\n".join(p_lua) + "\n", "global_lua": "\n".join(g_lua) + "\n" if global_handlers else "", "omwscripts": omwscripts, "l10n_yaml": f'ModName: "{mod_name}"\n'}
 
 def build_chit_mod(chit_path: pathlib.Path, out_mods_dir: pathlib.Path) -> pathlib.Path:
-    res = compile_chit(chit_path.read_text(encoding="utf-8"), default_mod=chit_path.stem)
+    res = compile_chit(chit_path.read_text(encoding="utf-8"), default_mod=chit_path.stem, base_dir=chit_path.parent)
     mod_root = out_mods_dir / res["mod_name"]
     scr_dir, l10n_dir = mod_root / "scripts" / res["mod_name"], mod_root / "l10n" / res["mod_name"]
     scr_dir.mkdir(parents=True, exist_ok=True); l10n_dir.mkdir(parents=True, exist_ok=True)
