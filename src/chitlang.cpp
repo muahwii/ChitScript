@@ -573,7 +573,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.8 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.9 (Zero Python)\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -617,12 +617,53 @@ on key("G"):
             std::string psCmd = "powershell -NoProfile -Command \"Compress-Archive -Path '" + outRoot.string() + "' -DestinationPath '" + zipPath.string() + "' -Force\"";
             if (std::system(psCmd.c_str()) != 0) throw std::runtime_error("Failed creating zip archive");
             std::puts(("[OK] Packaged Nexus release -> " + zipPath.string()).c_str());
+        } else if (a1 == "dev") {
+            std::puts("[DEV] Closing any running openmw.exe before build...");
+            std::system("taskkill /F /IM openmw.exe >nul 2>&1");
+            std::this_thread::sleep_for(std::chrono::milliseconds(400));
+            fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
+            std::vector<fs::path> targets = {
+                fs::path(R"(C:\Users\s9045\OneDrive\Desktop\OpenMW_NativeLoader\lua_mod\OpenMW_NativeBridge_Ext.chit)"),
+                fs::path(R"(C:\Users\s9045\OneDrive\Desktop\ChitScript\examples_kinetic_feel.chit)")
+            };
+            if (argc >= 3) {
+                fs::path extra(argv[2]);
+                if (fs::exists(extra)) targets.push_back(extra);
+            }
+            for (const auto& t : targets) {
+                if (fs::exists(t)) {
+                    fs::path outRoot = BuildChitFile(t, mods);
+                    std::puts(("[OK] Built " + t.filename().string() + " -> " + outRoot.string()).c_str());
+                }
+            }
+            fs::path cfg(R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)");
+            RunChitDoctor(mods, cfg);
+            std::puts("[DEV] Launching OpenMW 0.51.0 (DEv windowed profile)...");
+            std::system("powershell -NoProfile -Command \"Start-Process 'C:\\OpenMW 0.51.0\\openmw.exe' -ArgumentList '--replace=config','--config=\\\"C:\\Morrowind Remastered\\profiles\\DEv\\\"' -WorkingDirectory 'C:\\OpenMW 0.51.0'\"");
+            std::this_thread::sleep_for(std::chrono::seconds(7));
+            fs::path omwLog(R"(C:\Morrowind Remastered\profiles\DEv\openmw.log)");
+            size_t errCount = 0;
+            if (fs::exists(omwLog)) {
+                std::ifstream lf(omwLog);
+                std::string l;
+                while (std::getline(lf, l)) {
+                    if (l.find("Lua error:") != std::string::npos || l.find("Can't start") != std::string::npos) {
+                        std::puts(("[ERR] " + l).c_str());
+                        errCount++;
+                    }
+                }
+            }
+            if (errCount == 0) {
+                std::puts("[PASS] Zero Lua startup errors detected! Ready to test ([ / ] / ; / ').");
+            }
         } else if (a1 == "build") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            std::system("taskkill /F /IM openmw.exe >nul 2>&1");
             fs::path src = argv[2];
             fs::path mods = (argc >= 4) ? fs::path(argv[3]) : defaultMods;
             fs::path outRoot = BuildChitFile(src, mods);
-            std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());        } else if (a1 == "doctor") {
+            std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());
+        } else if (a1 == "doctor") {
             fs::path mods = defaultMods;
             fs::path cfg = fs::path(R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)");
             if (argc >= 3) {
