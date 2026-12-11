@@ -1,0 +1,6 @@
+# Recognize .chit files on GitHub with Python-style indentation highlighting
+*.chit linguist-language=Python
+*.chit linguist-detectable=true
+
+# Ensure C++20 compiler source is accurately tracked
+src/*.cpp linguist-language=C++
