@@ -99,6 +99,12 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    nearest_enemy = function(r) local best, bd = nil, tonumber(r) or 1500; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and types.Actor.getStance(a) == types.Actor.STANCE.Weapon then local d = (a.position - self.position):length(); if d < bd then best, bd = a, d end end end; return best end,\n"
             "    nearest_npc = function(r) local best, bd = nil, tonumber(r) or 1500; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and types.NPC.objectIsInstance(a) then local d = (a.position - self.position):length(); if d < bd then best, bd = a, d end end end; return best end,\n"
             "    ray_down = function(pos) local p = pos or self.position; return nearby.castRay(p + util.vector3(0,0,50), p - util.vector3(0,0,2000), { ignore = self.object }) end,\n"
+            "    ray_up = function(pos) local p = pos or self.position; return nearby.castRay(p + util.vector3(0,0,50), p + util.vector3(0,0,4000), { ignore = self.object }) end,\n"
+            "    ray_between = function(a, b) return nearby.castRay(a, b, { ignore = self.object }) end,\n"
+            "    find_hostiles = function(r) local rad, out = tonumber(r) or 1200, {}; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and types.Actor.getStance(a) == types.Actor.STANCE.Weapon and (a.position - self.position):length() <= rad then out[#out+1] = a end end; return out end,\n"
+            "    find_npcs = function(r) local rad, out = tonumber(r) or 1200, {}; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and types.NPC.objectIsInstance(a) and (a.position - self.position):length() <= rad then out[#out+1] = a end end; return out end,\n"
+            "    find_creatures = function(r) local rad, out = tonumber(r) or 1200, {}; for _, a in ipairs(nearby.actors) do if a:isValid() and a.id ~= self.id and types.Creature.objectIsInstance(a) and (a.position - self.position):length() <= rad then out[#out+1] = a end end; return out end,\n"
+            "    count_actors = function(r) return #world.find_near(self.position, r) end,\n"
             "}",
             {
                 {"_ChitStdVfx", "            if data and data.mesh and data.pos and world.vfx and world.vfx.spawn then world.vfx.spawn(data.mesh, data.pos) end"},
@@ -163,6 +169,11 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    progress = function(id, x, y, cur, maxv) ui_lib.bar(id, x, y, 180, 12, (tonumber(cur) or 0) / math.max(1.0, tonumber(maxv) or 100.0)) end,\n"
             "    badge = function(id, msg) ui_lib.text(id, 24, 24, tostring(msg), 18) end,\n"
             "    clear_all = function() for k, w in pairs(_chitWidgets) do pcall(function() w:destroy() end); _chitWidgets[k] = nil end end,\n"
+            "    show_hud = function() if I.UI and I.UI.setHudVisibility then I.UI.setHudVisibility(true) end end,\n"
+            "    hide_hud = function() if I.UI and I.UI.setHudVisibility then I.UI.setHudVisibility(false) end end,\n"
+            "    banner_green = function(t) ui_lib.toast('OK', t, 2.2) end,\n"
+            "    banner_red = function(t) ui_lib.toast('ALERT', t, 2.5) end,\n"
+            "    banner_gold = function(t) ui_lib.toast('REWARD', t, 2.5) end,\n"
             "}",
             {}
         }},
@@ -179,6 +190,13 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    has_gold = function(amt) return types.Actor.inventory(self):countOf('gold_001') >= (tonumber(amt) or 1) end,\n"
             "    spend_gold = function(amt) local a = tonumber(amt) or 1; if types.Actor.inventory(self):countOf('gold_001') >= a then core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = 'gold_001', count = a }); return true end; return false end,\n"
             "    weight = function() return types.Actor.getEncumbrance and types.Actor.getEncumbrance(self) or 0 end,\n"
+            "    count_weapons = function() return #types.Actor.inventory(self):getAll(types.Weapon) end,\n"
+            "    count_armor = function() return #types.Actor.inventory(self):getAll(types.Armor) end,\n"
+            "    count_potions = function() return #types.Actor.inventory(self):getAll(types.Potion) end,\n"
+            "    count_scrolls = function() return #types.Actor.inventory(self):getAll(types.Book) end,\n"
+            "    unequip_right = function() local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedRight] = nil; types.Actor.setEquipment(self, eq) end,\n"
+            "    unequip_left = function() local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedLeft] = nil; types.Actor.setEquipment(self, eq) end,\n"
+            "    unequip_all = function() types.Actor.setEquipment(self, {}) end,\n"
             "    gold = function() return types.Actor.inventory(self):countOf('gold_001') end,\n"
             "    has = function(id) return types.Actor.inventory(self):countOf(tostring(id)) > 0 end,\n    count = function(id) return types.Actor.inventory(self):countOf(tostring(id)) end,\n"
             "    add = function(id, cnt) core.sendGlobalEvent('_ChitStdGive', { target = self.object, recordId = tostring(id), count = tonumber(cnt) or 1 }) end,\n"
@@ -190,6 +208,13 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "    has_gold = function(amt) return types.Actor.inventory(self):countOf('gold_001') >= (tonumber(amt) or 1) end,\n"
             "    spend_gold = function(amt) local a = tonumber(amt) or 1; if types.Actor.inventory(self):countOf('gold_001') >= a then core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = 'gold_001', count = a }); return true end; return false end,\n"
             "    weight = function() return types.Actor.getEncumbrance and types.Actor.getEncumbrance(self) or 0 end,\n"
+            "    count_weapons = function() return #types.Actor.inventory(self):getAll(types.Weapon) end,\n"
+            "    count_armor = function() return #types.Actor.inventory(self):getAll(types.Armor) end,\n"
+            "    count_potions = function() return #types.Actor.inventory(self):getAll(types.Potion) end,\n"
+            "    count_scrolls = function() return #types.Actor.inventory(self):getAll(types.Book) end,\n"
+            "    unequip_right = function() local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedRight] = nil; types.Actor.setEquipment(self, eq) end,\n"
+            "    unequip_left = function() local eq = types.Actor.getEquipment(self); eq[types.Actor.EQUIPMENT_SLOT.CarriedLeft] = nil; types.Actor.setEquipment(self, eq) end,\n"
+            "    unequip_all = function() types.Actor.setEquipment(self, {}) end,\n"
             "    remove = function(id, n) core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(id), count = tonumber(n) or 1 }) end,\n"
             "    snatch_from = function(t) if t and t:isValid() then core.sendGlobalEvent('_ChitTeleSnatch', { thief = self.object, target = t }) end end,\n"
             "}",
@@ -199,6 +224,32 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             }
         }}
     };
+    static bool s_injected = false;
+    if (!s_injected) {
+        s_injected = true;
+        static const std::vector<std::string> kAttrs = { "strength", "intelligence", "willpower", "agility", "speed", "endurance", "personality", "luck" };
+        static const std::vector<std::pair<std::string, std::string>> kSkills = {
+            {"long_blade","longblade"},{"short_blade","shortblade"},{"blunt","bluntweapon"},{"axe","axe"},{"spear","spear"},
+            {"marksman","marksman"},{"block","block"},{"heavy_armor","heavyarmor"},{"medium_armor","mediumarmor"},
+            {"light_armor","lightarmor"},{"unarmored","unarmored"},{"athletics","athletics"},{"acrobatics","acrobatics"},
+            {"sneak","sneak"},{"security","security"},{"destruction","destruction"},{"restoration","restoration"},
+            {"mysticism","mysticism"},{"alteration","alteration"},{"illusion","illusion"},{"conjuration","conjuration"},
+            {"alchemy","alchemy"},{"enchant","enchant"},{"mercantile","mercantile"},{"speechcraft","speechcraft"},
+            {"hand_to_hand","handtohand"},{"armorer","armorer"}
+        };
+        std::string extraEntity;
+        for (const auto& a : kAttrs) {
+            extraEntity += "    get_" + a + " = function(t) return (t and t:isValid()) and types.Actor.stats.attributes." + a + "(t).modified or 0 end,\n";
+            extraEntity += "    boost_" + a + " = function(t, v) if t and t:isValid() then local s = types.Actor.stats.attributes." + a + "(t); s.base = s.base + (tonumber(v) or 5) end end,\n";
+        }
+        for (const auto& [al, omw] : kSkills) {
+            extraEntity += "    get_" + al + " = function(t) return (t and t:isValid()) and types.NPC.stats.skills." + omw + "(t).modified or 0 end,\n";
+            extraEntity += "    train_" + al + " = function(t, v) if t and t:isValid() then local s = types.NPC.stats.skills." + omw + "(t); s.base = s.base + (tonumber(v) or 1) end end,\n";
+        }
+        auto& mutDb = const_cast<std::unordered_map<std::string, StdModule>&>(db);
+        size_t pos = mutDb["entity"].playerLua.rfind("}");
+        if (pos != std::string::npos) mutDb["entity"].playerLua.insert(pos, extraEntity);
+    }
     return db;
 }
 static std::string Trim(const std::string& s) {
@@ -210,76 +261,96 @@ static std::string Trim(const std::string& s) {
 
 static std::unordered_set<std::string> g_activeStateVars;
 static std::string ExpandPlayerTerms(std::string s) {
-    static const std::vector<std::pair<std::string, std::string>> kPropMap = {
-        {"player.max_hp", "types.Actor.stats.dynamic.health(self).base"},
-        {"player.hp", "types.Actor.stats.dynamic.health(self).current"},
-        {"player.max_magicka", "types.Actor.stats.dynamic.magicka(self).base"},
-        {"player.magicka", "types.Actor.stats.dynamic.magicka(self).current"},
-        {"player.max_fatigue", "types.Actor.stats.dynamic.fatigue(self).base"},
-        {"player.fatigue", "types.Actor.stats.dynamic.fatigue(self).current"},
-        {"player.level", "types.Actor.stats.level(self).current"},
-        {"player.sneaking", "(self.controls and self.controls.sneak or false)"},
-        {"player.running", "(self.controls and self.controls.run or false)"},
-        {"player.pos", "self.position"},
-        {"player.cell", "(self.cell and self.cell.name or '')"},
-        {"player.forward", "util.vector3(math.sin(self.rotation:getYaw()), math.cos(self.rotation:getYaw()), 0)"},
-        {"player.strength", "types.Actor.stats.attributes.strength(self).modified"},
-        {"player.intelligence", "types.Actor.stats.attributes.intelligence(self).modified"},
-        {"player.willpower", "types.Actor.stats.attributes.willpower(self).modified"},
-        {"player.agility", "types.Actor.stats.attributes.agility(self).modified"},
-        {"player.speed", "types.Actor.stats.attributes.speed(self).modified"},
-        {"player.endurance", "types.Actor.stats.attributes.endurance(self).modified"},
-        {"player.personality", "types.Actor.stats.attributes.personality(self).modified"},
-        {"player.luck", "types.Actor.stats.attributes.luck(self).modified"},
-        {"player.long_blade", "types.NPC.stats.skills.longblade(self).modified"},
-        {"player.short_blade", "types.NPC.stats.skills.shortblade(self).modified"},
-        {"player.blunt", "types.NPC.stats.skills.bluntweapon(self).modified"},
-        {"player.axe", "types.NPC.stats.skills.axe(self).modified"},
-        {"player.spear", "types.NPC.stats.skills.spear(self).modified"},
-        {"player.marksman", "types.NPC.stats.skills.marksman(self).modified"},
-        {"player.block", "types.NPC.stats.skills.block(self).modified"},
-        {"player.heavy_armor", "types.NPC.stats.skills.heavyarmor(self).modified"},
-        {"player.medium_armor", "types.NPC.stats.skills.mediumarmor(self).modified"},
-        {"player.light_armor", "types.NPC.stats.skills.lightarmor(self).modified"},
-        {"player.unarmored", "types.NPC.stats.skills.unarmored(self).modified"},
-        {"player.athletics", "types.NPC.stats.skills.athletics(self).modified"},
-        {"player.acrobatics", "types.NPC.stats.skills.acrobatics(self).modified"},
-        {"player.sneak", "types.NPC.stats.skills.sneak(self).modified"},
-        {"player.security", "types.NPC.stats.skills.security(self).modified"},
-        {"player.destruction", "types.NPC.stats.skills.destruction(self).modified"},
-        {"player.restoration", "types.NPC.stats.skills.restoration(self).modified"},
-        {"player.mysticism", "types.NPC.stats.skills.mysticism(self).modified"},
-        {"player.alteration", "types.NPC.stats.skills.alteration(self).modified"},
-        {"player.illusion", "types.NPC.stats.skills.illusion(self).modified"},
-        {"player.conjuration", "types.NPC.stats.skills.conjuration(self).modified"},
-        {"player.alchemy", "types.NPC.stats.skills.alchemy(self).modified"},
-        {"player.enchant", "types.NPC.stats.skills.enchant(self).modified"},
-        {"player.mercantile", "types.NPC.stats.skills.mercantile(self).modified"},
-        {"player.speechcraft", "types.NPC.stats.skills.speechcraft(self).modified"},
-        {"player.hand_to_hand", "types.NPC.stats.skills.handtohand(self).modified"},
-        {"player.armorer", "types.NPC.stats.skills.armorer(self).modified"},
-        {"camera.pos", "require('openmw.camera').getPosition()"},
-        {"camera.yaw", "require('openmw.camera').getYaw()"},
-        {"camera.pitch", "require('openmw.camera').getPitch()"},
-        {"camera.fov", "require('openmw.camera').getFieldOfView()"},
-        {"input.attacking", "(self.controls and self.controls.use > 0 or false)"},
-        {"input.jumping", "(self.controls and self.controls.jump or false)"},
-        {"input.crouching", "(self.controls and self.controls.sneak or false)"},
-        {"input.moving_forward", "(self.controls and self.controls.movement > 0 or false)"},
-        {"input.moving_back", "(self.controls and self.controls.movement < 0 or false)"},
-        {"input.moving_left", "(self.controls and self.controls.sideMovement < 0 or false)"},
-        {"input.moving_right", "(self.controls and self.controls.sideMovement > 0 or false)"},
-        {"time.hour", "((core.getGameTime() / 3600.0) % 24.0)"},
-        {"time.day", "math.floor(core.getGameTime() / 86400.0)"},
-        {"time.real", "core.getRealTime()"},
-        {"time.sim", "core.getSimulationTime()"},
-        {"ray.hit", "(_ray ~= nil and _ray.hit == true)"},
-        {"ray.actor", "((_ray and _ray.hit and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and _ray.hitObject or nil)"},
-        {"ray.object", "(_ray and _ray.hitObject or nil)"},
-        {"ray.pos", "(_ray and _ray.hitPos or self.position)"},
-        {"ray.normal", "(_ray and _ray.hitNormal or util.vector3(0,0,1))"},
-        {"ray.dist", "((_ray and _ray.hitPos) and (_ray.hitPos - self.position):length() or 99999.0)"}
-    };
+    static const std::vector<std::pair<std::string, std::string>> kPropMap = []() {
+        std::vector<std::pair<std::string, std::string>> m = {
+            {"player.max_hp", "types.Actor.stats.dynamic.health(self).base"},
+            {"player.hp", "types.Actor.stats.dynamic.health(self).current"},
+            {"player.max_magicka", "types.Actor.stats.dynamic.magicka(self).base"},
+            {"player.magicka", "types.Actor.stats.dynamic.magicka(self).current"},
+            {"player.max_fatigue", "types.Actor.stats.dynamic.fatigue(self).base"},
+            {"player.fatigue", "types.Actor.stats.dynamic.fatigue(self).current"},
+            {"player.level", "types.Actor.stats.level(self).current"},
+            {"player.sneaking", "(self.controls and self.controls.sneak or false)"},
+            {"player.running", "(self.controls and self.controls.run or false)"},
+            {"player.pos", "self.position"},
+            {"player.cell", "(self.cell and self.cell.name or '')"},
+            {"player.forward", "util.vector3(math.sin(self.rotation:getYaw()), math.cos(self.rotation:getYaw()), 0)"},
+            {"player.yaw", "self.rotation:getYaw()"},
+            {"player.pitch", "self.rotation:getPitch()"},
+            {"player.gold", "types.Actor.inventory(self):countOf('gold_001')"},
+            {"player.encumbrance", "(types.Actor.getEncumbrance and types.Actor.getEncumbrance(self) or 0)"},
+            {"player.weapon_drawn", "(types.Actor.getStance(self) == types.Actor.STANCE.Weapon)"},
+            {"player.casting_stance", "(types.Actor.getStance(self) == types.Actor.STANCE.Spell)"},
+            {"player.is_swimming", "(types.Actor.isSwimming and types.Actor.isSwimming(self) or false)"},
+            {"player.is_grounded", "(types.Actor.isOnGround and types.Actor.isOnGround(self) or true)"},
+            {"target.hp", "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.Actor.stats.dynamic.health(_ray.hitObject).current or 0)"},
+            {"target.max_hp", "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.Actor.stats.dynamic.health(_ray.hitObject).base or 0)"},
+            {"target.magicka", "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.Actor.stats.dynamic.magicka(_ray.hitObject).current or 0)"},
+            {"target.fatigue", "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.Actor.stats.dynamic.fatigue(_ray.hitObject).current or 0)"},
+            {"target.level", "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.Actor.stats.level(_ray.hitObject).current or 1)"},
+            {"target.pos", "((_ray and _ray.hitObject) and _ray.hitObject.position or self.position)"},
+            {"target.dist", "((_ray and _ray.hitObject) and (_ray.hitObject.position - self.position):length() or 99999.0)"},
+            {"target.alive", "(_ray ~= nil and _ray.hitObject ~= nil and types.Actor.objectIsInstance(_ray.hitObject) and types.Actor.stats.dynamic.health(_ray.hitObject).current > 0)"},
+            {"camera.pos", "require('openmw.camera').getPosition()"},
+            {"camera.yaw", "require('openmw.camera').getYaw()"},
+            {"camera.pitch", "require('openmw.camera').getPitch()"},
+            {"camera.fov", "require('openmw.camera').getFieldOfView()"},
+            {"input.attacking", "(self.controls and self.controls.use > 0 or false)"},
+            {"input.jumping", "(self.controls and self.controls.jump or false)"},
+            {"input.crouching", "(self.controls and self.controls.sneak or false)"},
+            {"input.moving_forward", "(self.controls and self.controls.movement > 0 or false)"},
+            {"input.moving_back", "(self.controls and self.controls.movement < 0 or false)"},
+            {"input.moving_left", "(self.controls and self.controls.sideMovement < 0 or false)"},
+            {"input.moving_right", "(self.controls and self.controls.sideMovement > 0 or false)"},
+            {"time.hour", "((core.getGameTime() / 3600.0) % 24.0)"},
+            {"time.day", "math.floor(core.getGameTime() / 86400.0)"},
+            {"time.real", "core.getRealTime()"},
+            {"time.sim", "core.getSimulationTime()"},
+            {"ray.hit", "(_ray ~= nil and _ray.hit == true)"},
+            {"ray.actor", "((_ray and _ray.hit and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and _ray.hitObject or nil)"},
+            {"ray.object", "(_ray and _ray.hitObject or nil)"},
+            {"ray.pos", "(_ray and _ray.hitPos or self.position)"},
+            {"ray.normal", "(_ray and _ray.hitNormal or util.vector3(0,0,1))"},
+            {"ray.dist", "((_ray and _ray.hitPos) and (_ray.hitPos - self.position):length() or 99999.0)"}
+        };
+        static const std::vector<std::string> kAttrs = {
+            "strength", "intelligence", "willpower", "agility", "speed", "endurance", "personality", "luck"
+        };
+        for (const auto& a : kAttrs) {
+            m.push_back({"player.base_" + a, "types.Actor.stats.attributes." + a + "(self).base"});
+            m.push_back({"player." + a, "types.Actor.stats.attributes." + a + "(self).modified"});
+            m.push_back({"target." + a, "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.Actor.stats.attributes." + a + "(_ray.hitObject).modified or 0)"});
+        }
+        static const std::vector<std::pair<std::string, std::string>> kSkills = {
+            {"long_blade","longblade"},{"short_blade","shortblade"},{"blunt","bluntweapon"},{"axe","axe"},{"spear","spear"},
+            {"marksman","marksman"},{"block","block"},{"heavy_armor","heavyarmor"},{"medium_armor","mediumarmor"},
+            {"light_armor","lightarmor"},{"unarmored","unarmored"},{"athletics","athletics"},{"acrobatics","acrobatics"},
+            {"sneak","sneak"},{"security","security"},{"destruction","destruction"},{"restoration","restoration"},
+            {"mysticism","mysticism"},{"alteration","alteration"},{"illusion","illusion"},{"conjuration","conjuration"},
+            {"alchemy","alchemy"},{"enchant","enchant"},{"mercantile","mercantile"},{"speechcraft","speechcraft"},
+            {"hand_to_hand","handtohand"},{"armorer","armorer"}
+        };
+        for (const auto& [alias, omw] : kSkills) {
+            m.push_back({"player.base_" + alias, "types.NPC.stats.skills." + omw + "(self).base"});
+            m.push_back({"player." + alias, "types.NPC.stats.skills." + omw + "(self).modified"});
+            m.push_back({"target." + alias, "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and types.NPC.stats.skills." + omw + "(_ray.hitObject).modified or 0)"});
+        }
+        static const std::vector<std::pair<std::string, std::string>> kEffects = {
+            {"fire_resist","resistfire"},{"frost_resist","resistfrost"},{"shock_resist","resistshock"},
+            {"poison_resist","resistpoison"},{"magicka_resist","resistmagicka"},{"chameleon","chameleon"},
+            {"invisibility","invisibility"},{"sanctuary","sanctuary"},{"reflect","reflect"},
+            {"spell_absorb","spellabsorption"},{"feather","feather"},{"burden","burden"},
+            {"levitate","levitate"},{"water_walking","waterwalking"},{"water_breathing","waterbreathing"},
+            {"swift_swim","swiftswim"},{"jump_bonus","jump"},{"night_eye","nighteye"},
+            {"blind","blind"},{"silence","silence"},{"paralyze","paralyze"},{"shield","shield"}
+        };
+        for (const auto& [alias, eff] : kEffects) {
+            m.push_back({"player." + alias, "(types.Actor.activeEffects(self):getEffect('" + eff + "').magnitude or 0)"});
+            m.push_back({"target." + alias, "((_ray and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and (types.Actor.activeEffects(_ray.hitObject):getEffect('" + eff + "').magnitude or 0) or 0)"});
+        }
+        std::sort(m.begin(), m.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+        return m;
+    }();
     for (const auto& [k, v] : kPropMap) {
         size_t p = 0;
         while ((p = s.find(k, p)) != std::string::npos) {
@@ -595,6 +666,100 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
             out.push_back(luaInd + "self.object:sendEvent(tostring(" + TranspileExpr(m[1].str()) + "), " + (m[2].matched ? TranspileExpr(m[2].str()) : "{}") + ")");
         } else if (std::regex_match(s, m, std::regex(R"RX(^emit_global\s+(.+?)(?:,\s*(.+))?$)RX"))) {
             out.push_back(luaInd + "core.sendGlobalEvent(tostring(" + TranspileExpr(m[1].str()) + "), " + (m[2].matched ? TranspileExpr(m[2].str()) : "{}") + ")");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^check_([a-z_]+)\s+(.+):$)RX"))) {
+            std::string stat = m[1].str(), dc = TranspileExpr(m[2].str());
+            static const std::unordered_map<std::string, std::string> kSkillMap = {
+                {"long_blade","longblade"},{"short_blade","shortblade"},{"blunt","bluntweapon"},{"axe","axe"},{"spear","spear"},
+                {"marksman","marksman"},{"block","block"},{"heavy_armor","heavyarmor"},{"medium_armor","mediumarmor"},
+                {"light_armor","lightarmor"},{"unarmored","unarmored"},{"athletics","athletics"},{"acrobatics","acrobatics"},
+                {"sneak","sneak"},{"security","security"},{"destruction","destruction"},{"restoration","restoration"},
+                {"mysticism","mysticism"},{"alteration","alteration"},{"illusion","illusion"},{"conjuration","conjuration"},
+                {"alchemy","alchemy"},{"enchant","enchant"},{"mercantile","mercantile"},{"speechcraft","speechcraft"},
+                {"hand_to_hand","handtohand"},{"armorer","armorer"}
+            };
+            auto sit = kSkillMap.find(stat);
+            std::string lhs = (sit != kSkillMap.end())
+                ? ("types.NPC.stats.skills." + sit->second + "(self).modified")
+                : ("types.Actor.stats.attributes." + stat + "(self).modified");
+            out.push_back(luaInd + "if " + lhs + " >= (" + dc + ") then");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^train_([a-z_]+)\s+(.+)$)RX"))) {
+            static const std::unordered_map<std::string, std::string> kSkillMap = {
+                {"long_blade","longblade"},{"short_blade","shortblade"},{"blunt","bluntweapon"},{"axe","axe"},{"spear","spear"},
+                {"marksman","marksman"},{"block","block"},{"heavy_armor","heavyarmor"},{"medium_armor","mediumarmor"},
+                {"light_armor","lightarmor"},{"unarmored","unarmored"},{"athletics","athletics"},{"acrobatics","acrobatics"},
+                {"sneak","sneak"},{"security","security"},{"destruction","destruction"},{"restoration","restoration"},
+                {"mysticism","mysticism"},{"alteration","alteration"},{"illusion","illusion"},{"conjuration","conjuration"},
+                {"alchemy","alchemy"},{"enchant","enchant"},{"mercantile","mercantile"},{"speechcraft","speechcraft"},
+                {"hand_to_hand","handtohand"},{"armorer","armorer"}
+            };
+            auto sit = kSkillMap.find(m[1].str());
+            std::string omw = (sit != kSkillMap.end()) ? sit->second : m[1].str();
+            out.push_back(luaInd + "do local _s = types.NPC.stats.skills." + omw + "(self); _s.base = _s.base + (" + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^boost_([a-z_]+)\s+(.+)$)RX"))) {
+            out.push_back(luaInd + "do local _a = types.Actor.stats.attributes." + m[1].str() + "(self); _a.base = _a.base + (" + TranspileExpr(m[2].str()) + ") end");
+        } else if (s == "slowmo_25") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTimeScale', { scale = 0.25 })");
+        } else if (s == "slowmo_50") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTimeScale', { scale = 0.50 })");
+        } else if (s == "turbo_time") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdTimeScale', { scale = 2.0 })");
+        } else if (s == "dawn") {
+            out.push_back(luaInd + "if world and world.set_hour then world.set_hour(6.0) end");
+        } else if (s == "noon") {
+            out.push_back(luaInd + "if world and world.set_hour then world.set_hour(12.0) end");
+        } else if (s == "dusk") {
+            out.push_back(luaInd + "if world and world.set_hour then world.set_hour(18.5) end");
+        } else if (s == "midnight") {
+            out.push_back(luaInd + "if world and world.set_hour then world.set_hour(0.0) end");
+        } else if (s == "clear_weather") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdWeather', { weather = 'clear' })");
+        } else if (s == "rain_weather") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdWeather', { weather = 'rain' })");
+        } else if (s == "storm_weather") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdWeather', { weather = 'thunderstorm' })");
+        } else if (s == "ash_weather") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdWeather', { weather = 'ash' })");
+        } else if (s == "blight_weather") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdWeather', { weather = 'blight' })");
+        } else if (s == "snow_weather") {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdWeather', { weather = 'snow' })");
+        } else if (s == "unequip_all") {
+            out.push_back(luaInd + "types.Actor.setEquipment(self, {})");
+        } else if (s == "show_hud") {
+            out.push_back(luaInd + "if I.UI and I.UI.setHudVisibility then I.UI.setHudVisibility(true) end");
+        } else if (s == "hide_hud") {
+            out.push_back(luaInd + "if I.UI and I.UI.setHudVisibility then I.UI.setHudVisibility(false) end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^bleed\s+(.+?),\s*(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.bleed then combat.bleed(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ", " + (m[3].matched ? TranspileExpr(m[3].str()) : "3") + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^cripple\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.cripple then combat.cripple(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^sunder\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.sunder_armor then combat.sunder_armor(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^absorb_health\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.absorb_health then combat.absorb_health(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^absorb_magicka\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.absorb_magicka then combat.absorb_magicka(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^absorb_fatigue\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.absorb_fatigue then combat.absorb_fatigue(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^cleave\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.cleave_damage then combat.cleave_damage(" + TranspileExpr(m[1].str()) + ", 90, " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^chain_lightning\s+(.+?),\s*(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.chain_lightning then combat.chain_lightning(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ", " + TranspileExpr(m[3].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^ignite\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.ignite then combat.ignite(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^frost_slow\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.frost_slow then combat.frost_slow(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^shock_stun\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.shock_stun then combat.shock_stun(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^execute\s+(.+?),\s*(.+)$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.execute_damage then combat.execute_damage(" + TranspileExpr(m[1].str()) + ", " + TranspileExpr(m[2].str()) + ") end");
+        } else if (s.rfind("disarm ", 0) == 0) {
+            out.push_back(luaInd + "if combat and combat.disarm then combat.disarm(" + TranspileExpr(s.substr(7)) + ") end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^stagger\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            out.push_back(luaInd + "if combat and combat.stagger then combat.stagger(" + TranspileExpr(m[1].str()) + ", " + (m[2].matched ? TranspileExpr(m[2].str()) : "1.2") + ") end");
         } else if (s.rfind("heal ", 0) == 0) {
             std::string amt = TranspileExpr(s.substr(5));
             out.push_back(luaInd + "do local _h = types.Actor.stats.dynamic.health(self); _h.current = math.min(_h.base, _h.current + (" + amt + ")) end");
@@ -1031,7 +1196,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v3.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v4.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
