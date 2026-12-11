@@ -1,4 +1,4 @@
-﻿name: Build and Release ChitScript
+name: Build and Release ChitScript
 on:
   push:
     branches: [main]

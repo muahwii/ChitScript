@@ -1,4 +1,4 @@
-﻿import os, sys, re, json, time, ctypes, shutil, pathlib, traceback
+import os, sys, re, json, time, ctypes, shutil, pathlib, traceback
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 mutex = kernel32.CreateMutexW(None, True, "Local\\OpenMW_PySelfHeal_Singleton")

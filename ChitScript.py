@@ -1,4 +1,4 @@
-﻿import os, re, shutil, sys, threading, tkinter as tk
+import os, re, shutil, sys, threading, tkinter as tk
 from datetime import datetime
 from pathlib import Path
 from tkinter import ttk, filedialog, simpledialog
