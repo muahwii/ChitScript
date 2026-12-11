@@ -500,7 +500,7 @@ def launch_app(def_mods: str, def_cfg: str):
     def _check_updates():
         status.set("Checking GitHub releases...")
         def _bg():
-            res = check_github_updates, watch_openmw_log_once()
+            res = check_github_updates, watch_openmw_log_once, auto_check_and_patch()
             def _ui():
                 if res["error"] and not res["chitscript"]:
                     status.set(f"Update check offline: {res['error'][:60]}")
@@ -559,6 +559,12 @@ def launch_app(def_mods: str, def_cfg: str):
     ttk.Checkbutton(d_grp, text="Watch openmw.log", variable=watch_var, command=lambda: watch_off.__setitem__(0, 0)).pack(side="left", padx=(6, 0))
     root.after(1500, _poll_log)
     ttk.Button(d_grp, text="Batch Fix Preview...", command=lambda: _open_batch_preview(root, findings, cfg_var.get(), lambda n: (run_scan(), status.set(f"Applied {n} previewed fix(es)")))).pack(side="left", padx=(6, 0))
+    def _self_heal_dir():
+        if d := filedialog.askdirectory(title="Select Mod Folder to Auto-Check & Patch"):
+            res = auto_check_and_patch(Path(d))
+            findings.__setitem__(slice(None), res["after"]); nb.select(tab_audit); refresh_tree()
+            status.set(f"Self-healed {res['patched']} issue(s) in {Path(d).name}" if not res["rolled_back"] else "Rolled back patch due to post-check error")
+    ttk.Button(d_grp, text="Auto-Check & Patch...", command=_self_heal_dir).pack(side="left", padx=(6, 0))
     ttk.Button(d_grp, text="Auto-Fix All Safe Issues", command=lambda: (cnt := batch_auto_fix(findings, auto_fix_line, fix_master_order)) and (run_scan(), status.set(f"Auto-fixed {cnt} issue(s)"))).pack(side="left", padx=6)
     ttk.Button(d_grp, text="Fix All BOMs", command=lambda: (fixed := sum(1 for p in {Path(f.file_path) for f in findings if f.rule_id in ("CS010", "CS011", "CS014")} if strip_bom(p))) and (run_scan(), status.set(f"Fixed {fixed} BOM(s)"))).pack(side="left")
 

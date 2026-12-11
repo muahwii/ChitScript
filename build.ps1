@@ -14,7 +14,28 @@ Copy-Item dist\ChitScript.exe .\ChitScript.exe -Force
 $h = (Get-FileHash dist\ChitScript.exe -Algorithm SHA256).Hash.ToLower()
 "$h  ChitScript.exe ($((Get-Item dist\ChitScript.exe).Length) B)" | Tee-Object -FilePath dist\SHA256SUMS.txt
 if ($Test) {
-    $tpy = "import tempfile, core; from pathlib import Path`nassert len(core.get_rule_explanation(`"CS001`")) == 2`nwith tempfile.TemporaryDirectory() as td:`n    p = Path(td)`n    (p / `"test.omwscripts`").write_text(`"PLAYER: p.lua\n`", encoding=`"utf-8`")`n    (p / `"p.lua`").write_text(`"-- [[ comment\nif I.OpenMWNative and (I.OpenMWNative.version or 0) >= 14 then local u = I.OpenMWNative.callNative(`'GetUptimeSec`', `'`') end\n`", encoding=`"utf-8`")`n    res = [f for f in core.scan_all(p, None, False) if f.severity == `"ERROR`"]`n    assert not res, f`"Unexpected errors: {res}`"`n    assert core.run_cli_audit([`"--cli`", str(p)]) == 0`n    csvp = p / `"overlay_telemetry.csv`"`n    csvp.write_text(`"elapsed_s,fps,frame_ms,ram_mb\n0.25,60.0,16.6,1024\n`", encoding=`"utf-8`")`n    assert core.run_cli_audit([`"--cli`", `"--telemetry`", str(csvp)]) == 0`n    assert len([f for f in core.verify_native_deployment([p]) if f.rule_id == `"NAT05`"]) == 6`ndet_m, det_c = core.auto_detect_openmw_paths(); assert isinstance(det_m, str) and isinstance(det_c, str)`nprint(`"Passed ChitScript v2.7.0 regression suite!`")"
+    $tpy = @"
+import tempfile, core
+from pathlib import Path
+assert len(core.get_rule_explanation("CS001")) == 2
+with tempfile.TemporaryDirectory() as td:
+    p = Path(td)
+    (p / "test.omwscripts").write_text("PLAYER: p.lua\nPLAYER: unguarded.lua\n", encoding="utf-8")
+    (p / "p.lua").write_text("-- [[ comment\nif I.OpenMWNative and (I.OpenMWNative.version or 0) >= 16 then local t = I.OpenMWNative.submitAsyncTask('t1', 'GetUptimeSec', '') end\n", encoding="utf-8")
+    (p / "unguarded.lua").write_text("I.OpenMWNative.rumble(0.5, 0.5, 100)\n", encoding="utf-8")
+    heal = core.auto_check_and_patch(p)
+    assert heal["patched"] >= 1 and not heal["rolled_back"]
+    res = [f for f in core.scan_all(p, None, False) if f.severity == "ERROR"]
+    assert not res, f"Unexpected errors: {res}"
+    assert core.run_cli_audit(["--cli", str(p)]) == 0
+    csvp = p / "overlay_telemetry.csv"
+    csvp.write_text("elapsed_s,fps,frame_ms,ram_mb\n0.25,60.0,16.6,1024\n", encoding="utf-8")
+    assert core.run_cli_audit(["--cli", "--telemetry", str(csvp)]) == 0
+    assert len([f for f in core.verify_native_deployment([p]) if f.rule_id == "NAT05"]) == 6
+det_m, det_c = core.auto_detect_openmw_paths()
+assert isinstance(det_m, str) and isinstance(det_c, str)
+print("Passed ChitScript v2.8.0 self-healing regression suite!")
+"@
     $tpy | python -; if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 if ($Package) {

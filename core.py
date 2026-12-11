@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.7.1"
+APP_NAME, APP_VERSION = "ChitScript", "2.8.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -471,7 +471,74 @@ def batch_auto_fix(findings: List[Finding], auto_fn, master_fn) -> int:
     for f in masters:
         m = re.search(r"'([^']+)' requires master '([^']+)'", f.message)
         if m and master_fn(Path(f.file_path), m.group(1), m.group(2)): cnt += 1
+    by_guard, l10n_stubs = {}, {}
+    for f in findings:
+        if f.rule_id in ("CS070", "CS072"):
+            by_guard.setdefault(Path(f.file_path), []).append(f)
+        elif f.rule_id == "CS081":
+            km = re.search(r"Localization key '([^']+)' missing from (l10n/[^\s]+/en\.yaml)", f.message)
+            if km:
+                fp_obj = Path(f.file_path)
+                for anc in fp_obj.parents:
+                    cand_y = anc / km.group(2)
+                    if cand_y.is_file():
+                        l10n_stubs.setdefault(cand_y, set()).add(km.group(1))
+                        break
+    for fp, items in by_guard.items():
+        if not fp.is_file(): continue
+        lines = fp.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+        changed = False
+        for f in sorted(items, key=lambda x: x.line_num, reverse=True):
+            li = f.line_num - 1
+            if not (0 <= li < len(lines)): continue
+            raw = lines[li]
+            stripped = raw.strip()
+            if stripped.startswith("I.OpenMWNative.") and "if I.OpenMWNative" not in stripped:
+                ind = raw[:len(raw) - len(raw.lstrip())]
+                vm = re.search(r"SDK v(\d+)\+", f.message)
+                cond = f"I.OpenMWNative and (I.OpenMWNative.version or 0) >= {vm.group(1)}" if vm else "I.OpenMWNative"
+                lines[li] = f"{ind}if {cond} then {stripped} end"
+                changed = True
+                cnt += 1
+        if changed:
+            fp.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    for ypath, keys in l10n_stubs.items():
+        ytxt = ypath.read_text(encoding="utf-8-sig", errors="replace").rstrip() + "\n"
+        added = False
+        for k in sorted(keys):
+            if f"{k}:" not in ytxt:
+                ytxt += f'{k}: "{k}"\n'
+                added = True
+                cnt += 1
+        if added:
+            ypath.write_text(ytxt, encoding="utf-8", newline="\n")
     return cnt
+
+def auto_check_and_patch(target_dir: Path, cfg_file: Optional[Path] = None, active_only: bool = False) -> dict:
+    before = scan_all(target_dir, cfg_file, active_only)
+    before_err = sum(1 for f in before if f.severity == "ERROR")
+    snapshots = {}
+    for f in before:
+        p = Path(f.file_path)
+        if p.is_file() and p not in snapshots:
+            snapshots[p] = p.read_bytes()
+        for anc in p.parents:
+            for yf in anc.glob("l10n/*/en.yaml"):
+                if yf.is_file() and yf not in snapshots:
+                    snapshots[yf] = yf.read_bytes()
+            if anc == target_dir:
+                break
+    patched = batch_auto_fix(before, auto_fix_line, fix_master_order)
+    after = scan_all(target_dir, cfg_file, active_only) if patched else before
+    after_err = sum(1 for f in after if f.severity == "ERROR")
+    rolled_back = False
+    if patched and after_err > before_err:
+        for p, raw_bytes in snapshots.items():
+            p.write_bytes(raw_bytes)
+        after = before
+        patched = 0
+        rolled_back = True
+    return {"patched": patched, "before": before, "after": after, "rolled_back": rolled_back}
 
 import difflib
 
@@ -504,6 +571,8 @@ RULE_DOCS = {
     "CS072": ("Deprecated or mismatched OpenMW_NativeLoader SDK pattern.", "Keeps Lua scripts aligned with OpenMW_NativeLoader v1.25.0+ contracts."),
     "CS073": ("Unversioned OpenMWNative_PluginEvent or SendCommand bus usage.", "SDK v5+ event bus requires OpenMW_NativeLoader v1.27.0+."),
     "CS074": ("Invalid key, hotkey, or range in OpenMW_Plugins/overlay_config.ini.", "Out-of-range values or malformed hex virtual keys break OpenMW_Overlay.dll HUD settings."),
+    "CS080": ("Orphaned .lua script file not bound in .omwscripts or require().", "Unused scripts bloat release archives and confuse mod maintainers."),
+    "CS081": ("Localization key referenced in Lua is missing from l10n/<Domain>/en.yaml.", "Missing keys render raw identifier names instead of translated text in-game."),
     "CS900": ("Custom project rule match from custom_rules.json.", "User-defined audit rule triggered for modlist-specific standards."),
     "CS901": ("Custom regex rule warning from custom_rules.json.", "User-defined pattern rule flagged a potential compatibility issue."),
 }
@@ -682,13 +751,9 @@ def run_cli_audit(argv: List[str]) -> int:
     items = scan_all(tdir, cfg_p, args.active_only)
     fixed_cnt = 0
     if args.auto_fix:
-        for f in items:
-            plan = preview_finding_fix(f, str(cfg_p) if cfg_p else "")
-            if plan:
-                apply_previewed_fix(plan)
-                fixed_cnt += 1
-        if fixed_cnt:
-            items = scan_all(tdir, cfg_p, args.active_only)
+        res_heal = auto_check_and_patch(tdir, cfg_p, args.active_only)
+        fixed_cnt = res_heal["patched"]
+        items = res_heal["after"]
 
     prof = cfg_p.parent.name if cfg_p else tdir.name
     sc = compute_health_score(items, prof)
