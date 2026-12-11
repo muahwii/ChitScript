@@ -75,8 +75,10 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "        return out\n"
             "    end,\n"
             "    spawn_at = function(id, pos) core.sendGlobalEvent('_ChitStdSpawn', { recordId = tostring(id), pos = pos or self.position, cell = (self.cell and self.cell.name) or '' }) end,\n"
+            "    vfx = function(mesh, pos) core.sendGlobalEvent('_ChitStdVfx', { mesh = tostring(mesh), pos = pos or self.position }) end,\n"
             "}",
             {
+                {"_ChitStdVfx", "            if data and data.mesh and data.pos and world.vfx and world.vfx.spawn then world.vfx.spawn(data.mesh, data.pos) end"},
                 {"_ChitStdSpawn", "            if data and data.recordId then local o = world.createObject(data.recordId, 1); if o and o:isValid() then o:teleport(data.cell or '', data.pos) end end"}
             }
         }},

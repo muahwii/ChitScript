@@ -78,7 +78,7 @@ on key("V"):
             end
         end
         if _victim then
-            core.vfx.spawn('meshes/e/magic_hit_mysticism.nif', _victim.position + _util.vector3(0, 0, 65))
+            world.vfx('meshes/e/magic_hit_mysticism.nif', _victim.position + _util.vector3(0, 0, 65))
             _amb.playSound('mysticism hit')
             inventory.snatch_from(_victim)
             ui.showMessage("TELEKINETIC SNATCH: Lifted loot from " .. tostring(_victim.recordId) .. "!")
