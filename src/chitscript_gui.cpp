@@ -1,4 +1,4 @@
-#define WIN32_LEAN_AND_MEAN
+﻿#define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <commctrl.h>
 #include <commdlg.h>
@@ -36,12 +36,18 @@ namespace fs = std::filesystem;
 #define IDC_OMWLOG_EDIT 1021
 #define IDC_STATUS_BAR  1022
 #define IDC_BTN_AUTOFIX 1023
+#define IDC_PLG_LIST    1024
+#define IDC_BTN_TOGGLE  1025
+#define IDC_BTN_PING    1026
+#define IDC_CON_INPUT   1027
+#define IDC_BTN_CONSOLE 1028
 
 static HWND g_hWnd = nullptr, g_hTab = nullptr, g_hPath = nullptr, g_hCode = nullptr, g_hLog = nullptr;
 static HWND g_hBtnNew = nullptr, g_hBtnOpen = nullptr, g_hBtnSave = nullptr;
 static HWND g_hBtnFmt = nullptr, g_hBtnLint = nullptr, g_hBtnAudit = nullptr, g_hBtnEmit = nullptr;
 static HWND g_hBtnBuild = nullptr, g_hBtnDev = nullptr, g_hBtnDoctor = nullptr;
 static HWND g_hLive = nullptr, g_hBtnReload = nullptr, g_hLuaInj = nullptr, g_hBtnInj = nullptr;
+static HWND g_hPlgList = nullptr, g_hBtnToggle = nullptr, g_hBtnPing = nullptr, g_hConIn = nullptr, g_hBtnCon = nullptr;
 static int g_activeTab = 0;
 static HWND g_hBtnPack = nullptr, g_hCfg = nullptr, g_hOmwLog = nullptr, g_hStatus = nullptr, g_hBtnAutofix = nullptr;
 static WNDPROC g_origCodeProc = nullptr;
@@ -253,17 +259,52 @@ static std::string ReadOpenMWSharedState() {
     return out;
 }
 
-static void SendOpenMWPluginCmd(const std::string& cmd) {
+static void SendOpenMWPluginCmd(const std::string& channel, const std::string& payload = "1") {
+    static uint32_t s_cmdSeq = 1;
     HANDLE hMap = OpenFileMappingA(FILE_MAP_WRITE, FALSE, "Local\\OpenMW_PluginCmd");
-    if (!hMap) { AppendLog("[LIVE] OpenMW not running -- cannot send " + cmd); return; }
-    char* ptr = (char*)MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, 1024);
+    if (!hMap) { AppendLog("[LIVE] OpenMW not running -- cannot send " + channel); return; }
+    char* ptr = (char*)MapViewOfFile(hMap, FILE_MAP_WRITE, 0, 0, 4096);
     if (ptr) {
-        memset(ptr, 0, 1024);
-        memcpy(ptr, cmd.c_str(), std::min<size_t>(cmd.size(), 1020));
+        std::string wire = std::to_string(s_cmdSeq++) + "|" + channel + "|" + payload;
+        memset(ptr, 0, 4096);
+        memcpy(ptr, wire.c_str(), std::min<size_t>(wire.size(), 4090));
         UnmapViewOfFile(ptr);
-        AppendLog("[LIVE CMD] Sent '" + cmd + "' to OpenMW_NativeLoader!");
+        AppendLog("[LIVE CMD] Sent '" + wire + "' to CSSE!");
     }
     CloseHandle(hMap);
+}
+static void RefreshCssePluginList() {
+    if (!g_hPlgList) return;
+    int sel = (int)SendMessageA(g_hPlgList, LB_GETCURSEL, 0, 0);
+    SendMessageA(g_hPlgList, LB_RESETCONTENT, 0, 0);
+    fs::path pDir = R"(C:\OpenMW 0.51.0\OpenMW_Plugins)", dDir = pDir / ".disabled";
+    if (fs::exists(pDir)) for (const auto& e : fs::directory_iterator(pDir))
+        if (e.is_regular_file() && e.path().extension() == ".dll")
+            SendMessageA(g_hPlgList, LB_ADDSTRING, 0, (LPARAM)("[ACTIVE]   " + e.path().filename().string()).c_str());
+    if (fs::exists(dDir)) for (const auto& e : fs::directory_iterator(dDir))
+        if (e.is_regular_file() && e.path().extension() == ".dll")
+            SendMessageA(g_hPlgList, LB_ADDSTRING, 0, (LPARAM)("[DISABLED] " + e.path().filename().string()).c_str());
+    if (sel >= 0) SendMessageA(g_hPlgList, LB_SETCURSEL, sel, 0);
+}
+static void ToggleSelectedCssePlugin() {
+    if (!g_hPlgList) return;
+    int sel = (int)SendMessageA(g_hPlgList, LB_GETCURSEL, 0, 0);
+    if (sel < 0) return;
+    char buf[256]{}; SendMessageA(g_hPlgList, LB_GETTEXT, sel, (LPARAM)buf);
+    std::string item(buf);
+    fs::path pDir = R"(C:\OpenMW 0.51.0\OpenMW_Plugins)", dDir = pDir / ".disabled";
+    fs::create_directories(dDir);
+    std::error_code ec;
+    if (item.rfind("[ACTIVE]", 0) == 0) {
+        std::string dll = item.substr(11);
+        fs::rename(pDir / dll, dDir / dll, ec);
+        AppendLog(ec ? ("[CSSE] Cannot disable in-use DLL (exit OpenMW first): " + dll) : ("[CSSE] Disabled " + dll));
+    } else if (item.rfind("[DISABLED]", 0) == 0) {
+        std::string dll = item.substr(11);
+        fs::rename(dDir / dll, pDir / dll, ec);
+        if (!ec) { SendOpenMWPluginCmd("reload_all", "now"); AppendLog("[CSSE] Enabled & triggered hot-reload: " + dll); }
+    }
+    RefreshCssePluginList();
 }
 
 static std::string ReadOpenMWCfgSummary() {
@@ -376,10 +417,16 @@ static void LayoutControls(int w, int h) {
     MoveWindow(g_hBtnDev,    w - 130, btnY, 120, 26, TRUE);
 
     MoveWindow(g_hLog, 10, btnY + 32, w - 20, h - (btnY + 62), TRUE);
-    if (g_hLive) MoveWindow(g_hLive, 10, 42, w - 20, h - 146, TRUE);
+    int mgrW = 290;
+    if (g_hLive) MoveWindow(g_hLive, 10, 42, w - mgrW - 26, h - 178, TRUE);
+    if (g_hPlgList) MoveWindow(g_hPlgList, w - mgrW - 10, 42, mgrW, h - 214, TRUE);
+    if (g_hBtnToggle) MoveWindow(g_hBtnToggle, w - mgrW - 10, h - 166, mgrW, 26, TRUE);
+    if (g_hConIn) MoveWindow(g_hConIn, 10, h - 128, w - 190, 26, TRUE);
+    if (g_hBtnCon) MoveWindow(g_hBtnCon, w - 174, h - 128, 164, 26, TRUE);
     if (g_hLuaInj) MoveWindow(g_hLuaInj, 10, h - 96, w - 190, 26, TRUE);
     if (g_hBtnInj) MoveWindow(g_hBtnInj, w - 174, h - 96, 164, 26, TRUE);
     if (g_hBtnReload) MoveWindow(g_hBtnReload, 10, h - 60, 180, 26, TRUE);
+    if (g_hBtnPing) MoveWindow(g_hBtnPing, 198, h - 60, 180, 26, TRUE);
     if (g_hCfg) MoveWindow(g_hCfg, 10, 42, w - 20, h - 72, TRUE);
     if (g_hOmwLog) MoveWindow(g_hOmwLog, 10, 42, w - 20, h - 72, TRUE);
     if (g_hStatus) MoveWindow(g_hStatus, 0, h - 24, w, 24, TRUE);
@@ -438,10 +485,20 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hLuaInj    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "ui.showMessage('Hello from ChitScript C++20!')", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
             g_hBtnInj    = CreateWindowExA(0, "BUTTON", "Run Lua in OpenMW", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_INJECT, nullptr, nullptr);
             g_hBtnReload = CreateWindowExA(0, "BUTTON", "Hot-Reload Native DLLs", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_RELOAD, nullptr, nullptr);
+            g_hPlgList   = CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "", WS_CHILD | WS_VSCROLL | LBS_NOTIFY, 0, 0, 0, 0, hWnd, (HMENU)IDC_PLG_LIST, nullptr, nullptr);
+            g_hBtnToggle = CreateWindowExA(0, "BUTTON", "Toggle Selected CSSE DLL", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_TOGGLE, nullptr, nullptr);
+            g_hBtnPing   = CreateWindowExA(0, "BUTTON", "Ping Custom C++ Plugin", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PING, nullptr, nullptr);
+            g_hConIn     = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "csse_ver", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_CON_INPUT, nullptr, nullptr);
+            g_hBtnCon    = CreateWindowExA(0, "BUTTON", "Run CSSE Console (~)", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_CONSOLE, nullptr, nullptr);
             SendMessageA(g_hLuaInj, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hBtnInj, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SendMessageA(g_hLive, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hBtnReload, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
+            SendMessageA(g_hPlgList, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
+            SendMessageA(g_hBtnToggle, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
+            SendMessageA(g_hBtnPing, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
+            SendMessageA(g_hConIn, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
+            SendMessageA(g_hBtnCon, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SetTimer(hWnd, 1, 1000, nullptr);
             g_hBtnBuild  = CreateWindowExA(0, "BUTTON", "Compile Mod",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_BUILD, nullptr, nullptr);
             g_hBtnDev    = CreateWindowExA(0, "BUTTON", "Build & Launch", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DEV, nullptr, nullptr);
@@ -484,13 +541,10 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
                 for (HWND c : { g_hPath, g_hBtnNew, g_hBtnOpen, g_hBtnSave, g_hCode, g_hLog, g_hBtnFmt, g_hBtnLint, g_hBtnAudit, g_hBtnEmit, g_hBtnDoctor, g_hBtnPack, g_hBtnAutofix, g_hBtnBuild, g_hBtnDev }) {
                     ShowWindow(c, showEd);
                 }
-                ShowWindow(g_hLive, showLv);
-                ShowWindow(g_hLuaInj, showLv);
-                ShowWindow(g_hBtnInj, showLv);
-                ShowWindow(g_hBtnReload, showLv);
+                for (HWND c : { g_hLive, g_hLuaInj, g_hBtnInj, g_hBtnReload, g_hPlgList, g_hBtnToggle, g_hBtnPing, g_hConIn, g_hBtnCon }) ShowWindow(c, showLv);
                 ShowWindow(g_hCfg, (g_activeTab == 2) ? SW_SHOW : SW_HIDE);
                 ShowWindow(g_hOmwLog, (g_activeTab == 3) ? SW_SHOW : SW_HIDE);
-                if (g_activeTab == 1) SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str());
+                if (g_activeTab == 1) { RefreshCssePluginList(); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); }
                 if (g_activeTab == 2) SetWindowTextA(g_hCfg, ReadOpenMWCfgSummary().c_str());
                 if (g_activeTab == 3) SetWindowTextA(g_hOmwLog, ReadOpenMWLogErrors().c_str());
             }
@@ -514,8 +568,11 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             else if (id == IDC_BTN_DOCTOR) RunChitCommand("doctor");
             else if (id == IDC_BTN_PACK) RunChitCommand("pack");
             else if (id == IDC_BTN_AUTOFIX) RunChitCommand("autofix");
-            else if (id == IDC_BTN_RELOAD) SendOpenMWPluginCmd("reload_all");
-            else if (id == IDC_BTN_INJECT) { std::string snip = GetWinText(g_hLuaInj); if (!snip.empty()) { SendOpenMWPluginCmd("EvalLua|" + snip); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); } }
+            else if (id == IDC_BTN_RELOAD) { SendOpenMWPluginCmd("reload_all", "now"); RefreshCssePluginList(); }
+            else if (id == IDC_BTN_TOGGLE) ToggleSelectedCssePlugin();
+            else if (id == IDC_BTN_PING) { SendOpenMWPluginCmd("custom_ping", "studio_ping"); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); }
+            else if (id == IDC_BTN_CONSOLE) { std::string cmdLine = GetWinText(g_hConIn); if (!cmdLine.empty()) { SendOpenMWPluginCmd("csse_console", cmdLine); Sleep(60); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); } }
+            else if (id == IDC_BTN_INJECT) { std::string snip = GetWinText(g_hLuaInj); if (!snip.empty()) { SendOpenMWPluginCmd("EvalLua", snip); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); } }
             else if (id == IDC_BTN_BUILD) RunChitCommand("build");
             else if (id == IDC_BTN_DEV) RunChitCommand("dev");
             else if (id == IDC_BTN_OPEN || id == IDC_BTN_NEW) {

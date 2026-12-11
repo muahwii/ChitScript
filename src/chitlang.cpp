@@ -1,4 +1,4 @@
-#include <cstdio>
+﻿#include <cstdio>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -1333,20 +1333,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
     for (const auto& r : reqs) pOut += r + "\n";
     pOut += "\n";
     for (const auto& sb : stdBlocks) pOut += sb + "\n";
-    if (pOut.find("_chitInitBody") != std::string::npos) {
-        pOut += "        onInit = function() _chitInitBody() end,\n";
-    }
-    if (pOut.find("_chitKeyRel_") != std::string::npos) {
-        pOut += "        onKeyRelease = function(key) local fn = _G['_chitKeyRel_' .. tostring(key.code)]; if fn then fn() end end,\n";
-    }
-    if (pOut.find("_chitMouseClick") != std::string::npos) {
-        pOut += "        onMouseButtonPress = function(btn) _chitMouseClick(btn) end,\n";
-    }
-    if (!stateDefaults.empty() || pOut.find("_chitUserSave") != std::string::npos || pOut.find("_chitUserLoad") != std::string::npos) {
-        pOut += "        onSave = function() if _chitUserSave then _chitUserSave() end; return " + std::string(stateDefaults.empty() ? "{}" : "_state") + " end,\n";
-        pOut += "        onLoad = function(s) " + std::string(stateDefaults.empty() ? "" : "if s then for k, v in pairs(s) do _state[k] = v end end; ") + "if _chitUserLoad then _chitUserLoad() end end,\n";
-    }
-    if (false) {
+    if (!stateDefaults.empty() || pOut.find("_state") != std::string::npos) {
         pOut += "local _state = { ";
         for (size_t k = 0; k < stateDefaults.size(); ++k) pOut += (k ? ", " : "") + stateDefaults[k].first + " = " + stateDefaults[k].second;
         pOut += " }\n";
