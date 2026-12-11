@@ -473,7 +473,20 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
     if (!keyHandlers.empty()) {
         pOut += "        onKeyPress = function(key)\n";
         for (const auto& kh : keyHandlers) {
-            pOut += "            if key.code == input.KEY." + kh.first + " then\n";
+            std::string sym;
+            if (kh.first == "LeftBracket") sym = "[";
+            else if (kh.first == "RightBracket") sym = "]";
+            else if (kh.first == "Semicolon") sym = ";";
+            else if (kh.first == "Apostrophe") sym = "'";
+            else if (kh.first == "Backslash") sym = "\\\\";
+            else if (kh.first == "Comma") sym = ",";
+            else if (kh.first == "Period") sym = ".";
+            else if (kh.first == "Slash") sym = "/";
+            if (!sym.empty()) {
+                pOut += "            if (input.KEY[\"" + kh.first + "\"] and key.code == input.KEY[\"" + kh.first + "\"]) or key.symbol == \"" + sym + "\" then\n";
+            } else {
+                pOut += "            if input.KEY[\"" + kh.first + "\"] and key.code == input.KEY[\"" + kh.first + "\"] then\n";
+            }
             for (const auto& l : kh.second) pOut += l + "\n";
             pOut += "            end\n";
         }
