@@ -219,7 +219,7 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
             mod_name = re.sub(r'[^A-Za-z0-9_]', '', m_mod.group(1)) or default_mod
             version = m_mod.group(2) or "1.0.0"
             i += 1; continue
-        m_imp = re.match(r'^import\s+([A-Za-z0-9_,\s]+)$', line)
+        m_imp = re.match(r'^import\s+([A-Za-z0-9_,\s]+)$', s)
         if m_imp:
             for mod_tok in [x.strip() for x in m_imp.group(1).split(",") if x.strip()]:
                 if mod_tok not in STDLIB_MODULES:
@@ -228,7 +228,7 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
                     imported_mods.append(mod_tok)
             i += 1
             continue
-        m_fimp = re.match(r'^from\s+([A-Za-z_]\w*)\s+import\s+([A-Za-z0-9_,\s]+)$', line)
+        m_fimp = re.match(r'^from\s+([A-Za-z_]\w*)\s+import\s+([A-Za-z0-9_,\s]+)$', s)
         if m_fimp:
             mod_tok = m_fimp.group(1)
             if mod_tok not in STDLIB_MODULES:
