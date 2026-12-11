@@ -377,7 +377,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             if (seenGh.insert(gh.first).second) globalHandlers.push_back({gh.first, {gh.second}});
         }
     }    if (!cppBlocks.empty()) {
-        std::string dllSrc = "#include <windows.h>\n#include <string>\n#include <cstdio>\n#include <cstdlib>\n"
+        std::string dllSrc = "#include <windows.h>\n#include <cstdint>\n#include <string>\n#include <cstdio>\n#include <cstdlib>\n"
             "struct OpenMWPluginAPI { uint32_t abi; void(*Log)(const char*, ...); void(*Set)(const char*, const char*); const char*(*Get)(const char*); void(*RegCmd)(const char*, void(*)(const char*)); };\n"
             "static const OpenMWPluginAPI* g_api = nullptr;\n";
         std::string luaBridge = "local cpp = {\n";
