@@ -1,3 +1,5 @@
+![ChitLang](https://shields.io) ![Compiler](https://shields.io)
+
 # ChitScript (v2.8.1) -- OpenMW Modding Suite, Bug Fixer & Live Engine Link
 
 **ChitScript** is a zero-dependency Windows standalone toolkit for **OpenMW 0.49, 0.50, and 0.51+**. It finds and auto-fixes broken mod setups before you launch the game, packages clean mod releases, and connects live to a running `openmw.exe` session via **[OpenMW_NativeLoader](https://github.com/muahwii/OpenMW_NativeLoader)**.

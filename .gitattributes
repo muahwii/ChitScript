@@ -1,6 +1,6 @@
-# Recognize .chit files on GitHub with Python-style indentation highlighting
+# Borrow Python indentation highlighting for .chit without labeling the repo as Python
 *.chit linguist-language=Python
-*.chit linguist-detectable=true
+*.chit linguist-detectable=false
 
-# Ensure C++20 compiler source is accurately tracked
+# Track C++20 compiler source
 src/*.cpp linguist-language=C++
