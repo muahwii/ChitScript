@@ -89,7 +89,7 @@ static void HighlightChitSyntax() {
     static const std::unordered_set<std::string> kws = {
         "mod", "version", "import", "from", "include", "class", "def", "return",
         "if", "elif", "else", "for", "in", "while", "guard", "say", "state",
-        "match", "case", "and", "or", "not", "True", "False", "None", "self"
+        "match", "case", "const", "enum", "unless", "until", "repeat", "break", "spawn", "sound", "vfx", "give", "take", "heal", "banner", "and", "or", "not", "True", "False", "None", "self"
     };
     static const std::unordered_set<std::string> natives = { "cpp_native", "raw_lua" };
     static const std::unordered_set<std::string> stdmods = {

@@ -158,8 +158,20 @@ static std::string Trim(const std::string& s) {
 }
 
 static std::unordered_set<std::string> g_activeStateVars;
+static std::string ExpandPlayerTerms(std::string s) {
+    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.max_hp\b)RX"), "types.Actor.stats.dynamic.health(self).base");
+    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.hp\b)RX"), "types.Actor.stats.dynamic.health(self).current");
+    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.magicka\b)RX"), "types.Actor.stats.dynamic.magicka(self).current");
+    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.fatigue\b)RX"), "types.Actor.stats.dynamic.fatigue(self).current");
+    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.sneaking\b)RX"), "(self.controls and self.controls.sneak or false)");
+    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.pos\b)RX"), "self.position");
+    s = std::regex_replace(s, std::regex(R"RX(\bplayer\.cell\b)RX"), "(self.cell and self.cell.name or '')");
+    return s;
+}
+
 static std::string TranspileFString(const std::string& tmpl);
 static std::string TranspileExpr(std::string e) {
+    e = ExpandPlayerTerms(e);
     e = Trim(e);
     std::string outStr;
     size_t qPos = 0;
@@ -204,6 +216,7 @@ static std::string TranspileExpr(std::string e) {
     }
     return e;
 }
+
 
 static std::string TranspileFString(const std::string& tmpl) {
     std::string res;
@@ -260,6 +273,42 @@ static std::vector<std::string> CompileStmts(const std::vector<LineItem>& items,
                 }
             }
             out.push_back(luaInd + "end");
+        } else if (s.rfind("unless ", 0) == 0 && s.back() == ':') {
+            out.push_back(luaInd + "if not (" + TranspileExpr(s.substr(7, s.size() - 8)) + ") then");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (s.rfind("while ", 0) == 0 && s.back() == ':') {
+            out.push_back(luaInd + "while " + TranspileExpr(s.substr(6, s.size() - 7)) + " do");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^repeat\s+(.+):$)RX"))) {
+            out.push_back(luaInd + "for _rep = 1, (" + TranspileExpr(m[1].str()) + ") do");
+            auto b = CompileStmts(items, idx, ind + 1, luaInd + "    ", usesRay, stateVars);
+            out.insert(out.end(), b.begin(), b.end());
+            out.push_back(luaInd + "end");
+        } else if (s == "break") {
+            out.push_back(luaInd + "break");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^spawn\s+(.+?)\s+at\s+(.+)$)RX"))) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdSpawn', { recordId = tostring(" + TranspileExpr(m[1].str()) + "), pos = " + TranspileExpr(m[2].str()) + ", cell = (self.cell and self.cell.name) or '' })");
+        } else if (s.rfind("sound ", 0) == 0) {
+            out.push_back(luaInd + "require('openmw.ambient').playSound(tostring(" + TranspileExpr(s.substr(6)) + "))");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^vfx\s+(.+?)\s+at\s+(.+)$)RX"))) {
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdVfx', { mesh = tostring(" + TranspileExpr(m[1].str()) + "), pos = " + TranspileExpr(m[2].str()) + " })");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^give\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            std::string cnt = m[2].matched ? TranspileExpr(m[2].str()) : "1";
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitStdSpawn', { recordId = tostring(" + TranspileExpr(m[1].str()) + "), pos = self.position, cell = (self.cell and self.cell.name) or '' })");
+            (void)cnt;
+        } else if (std::regex_match(s, m, std::regex(R"RX(^take\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            std::string cnt = m[2].matched ? TranspileExpr(m[2].str()) : "1";
+            out.push_back(luaInd + "core.sendGlobalEvent('_ChitInvRemove', { target = self.object, recordId = tostring(" + TranspileExpr(m[1].str()) + "), count = " + cnt + " })");
+        } else if (s.rfind("heal ", 0) == 0) {
+            std::string amt = TranspileExpr(s.substr(5));
+            out.push_back(luaInd + "do local _h = types.Actor.stats.dynamic.health(self); _h.current = math.min(_h.base, _h.current + (" + amt + ")) end");
+        } else if (std::regex_match(s, m, std::regex(R"RX(^banner\s+(.+?)(?:,\s*(.+))?$)RX"))) {
+            std::string dur = m[2].matched ? TranspileExpr(m[2].str()) : "1.6";
+            out.push_back(luaInd + "if native and native.banner then native.banner(tostring(" + TranspileExpr(m[1].str()) + "), " + dur + ") end");
         } else if (s.rfind("guard ", 0) == 0) {
             out.push_back(luaInd + "if not (" + TranspileExpr(s.substr(6)) + ") then return end");
         } else if (s.rfind("return ", 0) == 0) {
@@ -370,6 +419,22 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             std::string alias = (modTok == "math") ? "math_lib" : (modTok == "ui" ? "ui_lib" : modTok);
             std::stringstream ss(m[2].str()); std::string sym;
             while (std::getline(ss, sym, ',')) { sym = Trim(sym); if (!sym.empty()) topLocals.push_back("local " + sym + " = " + alias + "." + sym); }
+        } else if (std::regex_match(s, m, std::regex(R"RX(^const\s+([A-Za-z_]\w*)\s*=\s*(.+)$)RX"))) {
+            topLocals.push_back("local " + m[1].str() + " = " + TranspileExpr(m[2].str()));
+        } else if (std::regex_match(s, m, std::regex(R"RX(^enum\s+([A-Za-z_]\w*):$)RX"))) {
+            std::string en = m[1].str();
+            std::string tbl = "local " + en + " = { ";
+            int evVal = 1;
+            while (i < items.size() && items[i].indent > ind) {
+                std::string item = Trim(items[i].text);
+                i++;
+                if (!item.empty()) {
+                    tbl += (evVal > 1 ? ", " : "") + item + " = " + std::to_string(evVal);
+                    evVal++;
+                }
+            }
+            tbl += " }";
+            topLocals.push_back(tbl);
         } else if (std::regex_match(s, m, std::regex(R"RX(^state\s+([A-Za-z_]\w*)\s*=\s*(.+)$)RX"))) {
             stateVars.insert(m[1].str()); g_activeStateVars.insert(m[1].str()); g_activeStateVars.insert(m[1].str());
             stateDefaults.push_back({m[1].str(), TranspileExpr(m[2].str())});
@@ -416,6 +481,14 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             std::vector<std::string> full = {"            local attacker = data and data.attacker", "            local target = data and data.target or self.object", "            local dmg = (data and type(data.damage) == 'table' and (data.damage.health or 0)) or (data and tonumber(data.damage)) or 0"};
             full.insert(full.end(), hb.begin(), hb.end());
             evHandlers.push_back({"Hit", full});
+        } else if (s == "on init:") {
+            auto ib = CompileStmts(items, i, ind + 1, "            ", usesRay, stateVars);
+            topLocals.push_back("local _chitInitBody = function()\n");
+            for (const auto& l : ib) topLocals.back() += l + "\n";
+            topLocals.back() += "        end";
+        } else if (std::regex_match(s, m, std::regex(R"RX(^on\s+event\("([A-Za-z0-9_]+)"\):$)RX"))) {
+            auto eb = CompileStmts(items, i, ind + 1, "            ", usesRay, stateVars);
+            evHandlers.push_back({m[1].str(), eb});
         } else if (std::regex_match(s, m, std::regex(R"RX(^on\s+frame\(([^)]*)\):$)RX"))) {
             auto fb = CompileStmts(items, i, ind + 1, "            ", usesRay, stateVars);
             frameBody.insert(frameBody.end(), fb.begin(), fb.end());
@@ -476,6 +549,9 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
     for (const auto& r : reqs) pOut += r + "\n";
     pOut += "\n";
     for (const auto& sb : stdBlocks) pOut += sb + "\n";
+    if (pOut.find("_chitInitBody") != std::string::npos) {
+        pOut += "        onInit = function() _chitInitBody() end,\n";
+    }
     if (!stateDefaults.empty()) {
         pOut += "local _state = { ";
         for (size_t k = 0; k < stateDefaults.size(); ++k) pOut += (k ? ", " : "") + stateDefaults[k].first + " = " + stateDefaults[k].second;
@@ -520,6 +596,9 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
             pOut += "            end\n";
         }
         pOut += "        end,\n";
+    }
+    if (pOut.find("_chitInitBody") != std::string::npos) {
+        pOut += "        onInit = function() _chitInitBody() end,\n";
     }
     if (!stateDefaults.empty()) {
         pOut += "        onSave = function() return _state end,\n";

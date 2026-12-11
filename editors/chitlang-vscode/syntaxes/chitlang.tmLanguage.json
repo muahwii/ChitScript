@@ -56,7 +56,7 @@
       "patterns": [
         {
           "name": "keyword.control.event.chitlang",
-          "match": "\\b(on\\s+(?:hit|key|save|load|activate|equip|cell_change)|every)\\b"
+          "match": "\\b(on\\s+(?:init|hit|key|frame|event|save|load|activate|equip|cell_change)|every)\\b"
         }
       ]
     },
@@ -72,7 +72,7 @@
       "patterns": [
         {
           "name": "keyword.control.chitlang",
-          "match": "\\b(mod|version|import|from|include|class|def|return|if|elif|else|for|in|while|guard|say|state|and|or|not)\\b"
+          "match": "\\b(mod|version|import|from|include|class|def|return|if|elif|else|for|in|while|guard|say|state|const|enum|match|case|unless|repeat|break|spawn|sound|vfx|give|take|heal|banner|and|or|not)\\b"
         },
         {
           "name": "constant.language.chitlang",
