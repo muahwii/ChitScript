@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.6.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.7.0"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -204,10 +204,10 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if not re.search(r'\bif\s+I\.OpenMWNative\b', " ".join(lines[max(0, idx-3):idx+1])):
                             out.append(Finding("WARN", "CS070", mod, str(fp), idx+1, "Unguarded I.OpenMWNative access without fallback check.", "Wrap in 'if I.OpenMWNative then ... end' so mod works without NativeLoader."))
                         for nm in re.findall(r'\bI\.OpenMWNative\.([A-Za-z0-9_]+)', code):
-                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","beginProfile","endProfile","getHotspots","execLua","spawnPhysicsBody","applyPhysicsImpulse","getPhysicsSnapshot","peekMemoryRva","getPeInfo","callNative","bindNative","scanPattern","invokeRva","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
+                            if nm not in {"version","isLoaded","getState","getClipboard","setClipboard","getExeBase","getQpcMicros","getMouseVelocity","beep","flashWindow","rumble","requestReadBytes","requestScan","reloadBridge","reloadPlugins","getExternalCommand","toggleOverlay","setOverlayBanner","playSoundFile","isKeyDown","requestListFiles","requestReadFile","writeTextFile","getIoResult","setOverlayConfig","parsePresetText","getWindowMetrics","getSystemStats","getRenderMetrics","setTargetFps","getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","beginProfile","endProfile","getHotspots","execLua","spawnPhysicsBody","applyPhysicsImpulse","getPhysicsSnapshot","peekMemoryRva","getPeInfo","callNative","bindNative","scanPattern","invokeRva","submitAsyncTask","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"}:
                                 out.append(Finding("ERROR", "CS071", mod, str(fp), idx+1, f"Unknown I.OpenMWNative.{nm} method.", "Check OpenMW_NativeLoader v2.9.0 API docs."))
-                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","beginProfile","endProfile","getHotspots","execLua","spawnPhysicsBody","applyPhysicsImpulse","getPhysicsSnapshot","peekMemoryRva","getPeInfo","callNative","bindNative","scanPattern","invokeRva","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
-                                req_v = 15 if nm in ("scanPattern", "invokeRva") else (14 if nm in ("callNative", "bindNative") else (13 if nm in ("peekMemoryRva", "getPeInfo") else (12 if nm in ("spawnPhysicsBody", "applyPhysicsImpulse", "getPhysicsSnapshot") else (11 if nm == "execLua" else (10 if nm in ("beginProfile", "endProfile", "getHotspots") else (9 if nm in ("getLoadedPlugins", "getCareerStats", "triggerHapticPulse") else (8 if nm in ("incrementPluginConfigInt", "onEvent", "offEvent") else (7 if nm in ("getPluginConfigInt", "setPluginConfigInt") else (6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3)))))))))))
+                            elif nm in {"getPluginValue","sendPluginCommand","pollPluginEvents","getPluginConfig","setPluginConfig","getPluginConfigInt","setPluginConfigInt","incrementPluginConfigInt","onEvent","offEvent","getLoadedPlugins","getCareerStats","triggerHapticPulse","beginProfile","endProfile","getHotspots","execLua","spawnPhysicsBody","applyPhysicsImpulse","getPhysicsSnapshot","peekMemoryRva","getPeInfo","callNative","bindNative","scanPattern","invokeRva","submitAsyncTask","bindKeyCommand","startTelemetryRecording","stopTelemetryRecording","clearTelemetryLog"} and not any("I.OpenMWNative.version" in ln for ln in lines):
+                                req_v = 16 if nm == "submitAsyncTask" else (15 if nm in ("scanPattern", "invokeRva") else (14 if nm in ("callNative", "bindNative") else (13 if nm in ("peekMemoryRva", "getPeInfo") else (12 if nm in ("spawnPhysicsBody", "applyPhysicsImpulse", "getPhysicsSnapshot") else (11 if nm == "execLua" else (10 if nm in ("beginProfile", "endProfile", "getHotspots") else (9 if nm in ("getLoadedPlugins", "getCareerStats", "triggerHapticPulse") else (8 if nm in ("incrementPluginConfigInt", "onEvent", "offEvent") else (7 if nm in ("getPluginConfigInt", "setPluginConfigInt") else (6 if nm in ("getPluginConfig", "setPluginConfig", "bindKeyCommand", "startTelemetryRecording", "stopTelemetryRecording", "clearTelemetryLog") else (5 if nm == "pollPluginEvents" else (4 if nm == "sendPluginCommand" else 3))))))))))))
                                 out.append(Finding("WARN", "CS072", mod, str(fp), idx+1, f"I.OpenMWNative.{nm} requires SDK v{req_v}+ without version check.", f"Check '(I.OpenMWNative.version or 0) >= {req_v}' first."))
                     m_req = re.search(r'\brequire\s*\(\s*["\'](openmw\.(?:ui|input|camera|world))["\']\s*\)', code)
                     if m_req and "pcall" not in code:
@@ -229,6 +229,54 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                         if rx.search(raw): out.append(Finding(sev, rid, mod, str(fp), idx+1, msg, hint))
                 if depth != 0:
                     out.append(Finding("ERROR", "CS030", mod, str(fp), len(lines), f"Unbalanced Lua blocks (net depth {depth}).", "Check for missing or extra 'end'."))
+    seen_roots = set()
+    for root, dirs, files in os.walk(mods_dir):
+        dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS]
+        rp = Path(root)
+        try:
+            rel_parts = rp.relative_to(mods_dir).parts
+            mod = rel_parts[0] if rel_parts else mods_dir.name
+            mod_root = mods_dir / mod if rel_parts else mods_dir
+        except Exception:
+            mod, mod_root = mods_dir.name, mods_dir
+        if mod_root in seen_roots or (active_only and active_names and mod.lower() not in active_names):
+            continue
+        seen_roots.add(mod_root)
+        omw_files = list(mod_root.rglob("*.omwscripts"))
+        lua_files = [p for p in mod_root.rglob("*.lua") if not any(part.lower() in SKIP_DIRS for part in p.parts)]
+        if omw_files and lua_files:
+            bound = set()
+            for omw in omw_files:
+                for ol in omw.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+                    if ":" in ol and not ol.strip().startswith("#"):
+                        bound.add(ol.split(":", 1)[1].strip().replace("\\", "/").lower())
+            all_lua_txt = ""
+            for lf in lua_files:
+                all_lua_txt += "\n" + lf.read_text(encoding="utf-8-sig", errors="replace")
+            req_mods = {m.replace(".", "/").lower() + ".lua" for m in re.findall(r'\brequire\s*\(\s*["\']([A-Za-z0-9_./-]+)["\']\s*\)', all_lua_txt)}
+            for lf in lua_files:
+                rel_posix = lf.relative_to(mod_root).as_posix().lower()
+                if rel_posix not in bound and not any(rel_posix.endswith(rm) for rm in req_mods):
+                    out.append(Finding("INFO", "CS080", mod, str(lf), 1, f"Orphaned Lua file '{lf.name}' is not listed in .omwscripts or require().", "Bind it in .omwscripts, require() it, or remove unused script."))
+        l10n_keys = {}
+        for yf in mod_root.rglob("en.yaml"):
+            dom = yf.parent.name.lower()
+            ks = set()
+            for yl in yf.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+                km = re.match(r'^([A-Za-z0-9_.-]+)\s*:', yl.strip())
+                if km:
+                    ks.add(km.group(1))
+            l10n_keys[dom] = ks
+        if l10n_keys:
+            for lf in lua_files:
+                ltxt = lf.read_text(encoding="utf-8-sig", errors="replace")
+                dm = re.search(r'core\.l10n\s*\(\s*["\']([A-Za-z0-9_.-]+)["\']\s*\)', ltxt)
+                if dm and dm.group(1).lower() in l10n_keys:
+                    valid_k = l10n_keys[dm.group(1).lower()]
+                    for idx_l, raw_l in enumerate(ltxt.splitlines(), 1):
+                        for km in re.findall(r'\b(?:L|l10n)\s*\(\s*["\']([A-Za-z0-9_.-]+)["\']', raw_l):
+                            if km not in valid_k:
+                                out.append(Finding("WARN", "CS081", mod, str(lf), idx_l, f"Localization key '{km}' missing from l10n/{dm.group(1)}/en.yaml.", f"Add '{km}: ...' to l10n/{dm.group(1)}/en.yaml."))
     return out
 def auto_fix_line(rule_id: str, line: str) -> Optional[str]:
     if rule_id == "CS003": return line.replace("Weapon.TYPE.ShortBlade", "Weapon.TYPE.ShortBladeOneHand")
