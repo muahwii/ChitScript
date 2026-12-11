@@ -1557,7 +1557,24 @@ static std::vector<ValidationIssue> ValidateChitFile(const fs::path& src) {
 
     try {
         fs::path tmpOut = fs::temp_directory_path() / "chit_validate_single";
-        BuildChitFile(src, tmpOut);
+        fs::remove_all(tmpOut);
+        fs::path modRoot = BuildChitFile(src, tmpOut);
+        std::string modN = modRoot.filename().string();
+        fs::path pLua = modRoot / "scripts" / modN / "player.lua";
+        fs::path omwFile = modRoot / (modN + ".omwscripts");
+        if (!fs::exists(pLua) || !fs::exists(omwFile)) {
+            issues.push_back({"COMPILE_FAIL", 0, "Missing emitted player.lua or .omwscripts output"});
+        } else {
+            std::ifstream lf(pLua);
+            std::string luaLine;
+            int lno = 0;
+            while (std::getline(lf, luaLine)) {
+                lno++;
+                if (luaLine.find("= nil or") != std::string::npos || (luaLine.find("==") == std::string::npos && luaLine.find("= =") != std::string::npos)) {
+                    issues.push_back({"COMPILE_FAIL", lno, "Malformed Lua expression emitted: " + Trim(luaLine)});
+                }
+            }
+        }
     } catch (const std::exception& ex) {
         issues.push_back({"COMPILE_FAIL", 0, ex.what()});
     }
@@ -1568,7 +1585,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v7.0.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v7.1.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
