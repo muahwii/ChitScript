@@ -45,7 +45,7 @@ on hit(attacker, target, dmg):
     native.hitstop(math.clamp(stop_ms, 25, 75))
     say "Impulse {imp}N @ {math.round(native.fps(), 0)} FPS ({math.round(dt_ms, 1)} ms)"
 
-on key("Comma"):
+on key("C"):
     raycast(1200)
     if ray.hit:
         world.spawn_at("scamp", ray.pos)
@@ -59,7 +59,7 @@ on key("Period"):
     native.banner("KINETIC SHOCKWAVE: {len(enemies)} HIT", 1.8)
     say "Frontal shockwave hit {len(enemies)} targets!"
 
-on key("Comma"):
+on key("C"):
     raycast(750)
     if ray.hit and ray.target:
         raw_lua:
