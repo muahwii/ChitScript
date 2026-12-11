@@ -1,3 +1,4 @@
+from chitlang_stdlib import STDLIB_MODULES
 import pathlib, re
 
 class ChitLangError(Exception):
@@ -205,6 +206,7 @@ def _compile_stmt_list(items: list[tuple[int, str]], base_indent: int, lua_inden
 def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
     mod_name, version = default_mod, "1.0.0"
     state_defaults, state_vars = {}, set()
+    imported_mods, from_imports = [], []
     helper_funcs, player_handlers, global_handlers, timers, key_handlers = [], [], [], [], []
     state = {"uses_raycast": False, "uses_spawn": False, "uses_give": False, "uses_ambient": False, "uses_damage": False}
 
@@ -217,6 +219,26 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
             mod_name = re.sub(r'[^A-Za-z0-9_]', '', m_mod.group(1)) or default_mod
             version = m_mod.group(2) or "1.0.0"
             i += 1; continue
+        m_imp = re.match(r'^import\s+([A-Za-z0-9_,\s]+)$', line)
+        if m_imp:
+            for mod_tok in [x.strip() for x in m_imp.group(1).split(",") if x.strip()]:
+                if mod_tok not in STDLIB_MODULES:
+                    raise ChitLangError(f"Unknown stdlib module: '{mod_tok}'")
+                if mod_tok not in imported_mods:
+                    imported_mods.append(mod_tok)
+            i += 1
+            continue
+        m_fimp = re.match(r'^from\s+([A-Za-z_]\w*)\s+import\s+([A-Za-z0-9_,\s]+)$', line)
+        if m_fimp:
+            mod_tok = m_fimp.group(1)
+            if mod_tok not in STDLIB_MODULES:
+                raise ChitLangError(f"Unknown stdlib module: '{mod_tok}'")
+            if mod_tok not in imported_mods:
+                imported_mods.append(mod_tok)
+            for sym in [x.strip() for x in m_fimp.group(2).split(",") if x.strip()]:
+                from_imports.append((mod_tok, sym))
+            i += 1
+            continue
         m_st = re.match(r'^state\s+([A-Za-z_]\w*)\s*=\s*(.+)$', s)
         if m_st:
             state_vars.add(m_st.group(1))
@@ -266,6 +288,19 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod") -> dict:
     if state["uses_ambient"]: p_lua.append("local ambient = require('openmw.ambient')")
     if state["uses_raycast"]: p_lua += ["local nearby = require('openmw.nearby')", "local camera = require('openmw.camera')", "local util = require('openmw.util')"]
     p_lua.append("")
+    for im in imported_mods:
+        spec = STDLIB_MODULES[im]
+        for req in spec.get("player_requires", []):
+            if req not in p_lua:
+                p_lua.insert(6, req)
+        p_lua.append(spec["player_lua"].strip())
+        for gh_k, gh_b in spec.get("global_handlers", {}).items():
+            global_handlers.append((gh_k, gh_b))
+    for mod_tok, sym in from_imports:
+        alias = "math_lib" if mod_tok == "math" else mod_tok
+        p_lua.append(f"local {sym} = {alias}.{sym}")
+    if "math" in imported_mods:
+        p_lua.append("for _k, _v in pairs(math_lib) do math[_k] = _v end")
     if state_defaults:
         init_fields = ", ".join(f"{k} = {v}" for k, v in state_defaults.items())
         p_lua.append(f"local _state = {{ {init_fields} }}")

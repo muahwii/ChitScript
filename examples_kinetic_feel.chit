@@ -1,32 +1,30 @@
-mod "KineticFeel" version "2.0.0"
+mod "KineticFeel" version "2.1.0"
+import math, entity, combat, world, native, events
+from combat import apply_damage, in_front
 
 state combo = 0
 
-def scale_rumble(dmg):
-    return clamp(dmg / 40.0, 0.25, 1.0)
-
 on hit(attacker, target, dmg):
-    guard target.valid and dmg >= 15
+    guard entity.is_alive(target) and dmg >= 15
     combo += 1
-    force = scale_rumble(dmg)
-    native rumble(force, 0.18)
-    native hitstop(45)
-    say "Combo x{combo}: {dmg} DMG @ {native fps()} FPS"
+    force = math.clamp(dmg / 40.0, 0.25, 1.0)
+    native.rumble(force, 0.18)
+    native.hitstop(45)
+    native.banner("COMBO x{combo} ({dmg} DMG)", 1.5)
 
 on key("G"):
     raycast(1200)
     if ray.hit:
-        spawn("scamp", ray.pos)
-        say "Summoned scamp at crosshair!"
-    else:
-        say "No surface in range"
+        world.spawn_at("scamp", ray.pos)
+        say "Summoned scamp in {world.cell_name()}!"
 
 on key("H"):
-    enemies = [a for a in nearby_actors(600) if a.hp > 0]
+    enemies = [a for a in world.find_near(player.pos, 600) if entity.is_alive(a) and in_front(a, 75)]
     for e in enemies:
-        damage(e, 10)
-    say "Shockwave hit {len(enemies)} enemies!"
+        apply_damage(e, 12)
+    events.broadcast_near(600, "ChitShockwave", { power = 12 })
+    say "Frontal shockwave hit {len(enemies)} targets @ {native.fps()} FPS!"
 
 every 0.5s:
     if player.hp_pct < 0.25:
-        native rumble(0.35, 0.10)
+        native.rumble(0.35, 0.10)
