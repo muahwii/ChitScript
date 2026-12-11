@@ -51,7 +51,7 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
         {"combat", {
             {"local util = require('openmw.util')"},
             "local combat = {\n"
-            "    apply_damage = function(t, amt) if t and t:isValid() then core.sendGlobalEvent('_ChitStdDamage', { target = t, amount = tonumber(amt) or 0 }) end end,\n"
+            "    apply_damage = function(t, amt) if t and t:isValid() then t:sendEvent('Hit', { damage = { health = tonumber(amt) or 0 }, successful = true, sourceType = 'melee', attacker = self.object }) end end,\n"
             "    get_weapon = function(a) return (a and a:isValid()) and types.Actor.getEquipment(a, types.Actor.EQUIPMENT_SLOT.CarriedRight) or nil end,\n"
             "    in_front = function(t, maxDeg)\n"
             "        if not t or not t:isValid() then return false end\n"
@@ -61,9 +61,7 @@ static const std::unordered_map<std::string, StdModule>& GetStdlib() {
             "        return math.deg(math.acos(math.min(1.0, math.max(-1.0, fwd:dot(dir))))) <= (maxDeg or 65.0)\n"
             "    end,\n"
             "}",
-            {
-                {"_ChitStdDamage", "            if data and data.target and data.target:isValid() then local hs = types.Actor.stats.dynamic.health(data.target); hs.current = math.max(0, hs.current - (tonumber(data.amount) or 0)) end"}
-            }
+            {}
         }},
         {"world", {
             {"local nearby = require('openmw.nearby')"},
