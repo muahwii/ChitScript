@@ -1,43 +1,26 @@
 ![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
 
-# ChitScript (v7.0.0) -- Pure C++20 OpenMW Studio, ChitLang Compiler & Bug Fixer
+# ChitScript (v7.2.2) — Pure C++20 OpenMW Studio, ChitLang Compiler & CSSE Bridge
 
-**ChitScript** is a zero-dependency Windows standalone toolkit for **OpenMW 0.49, 0.50, and 0.51+**. It finds and auto-fixes broken mod setups before you launch the game, packages clean mod releases, and connects live to a running `openmw.exe` session via **[OpenMW_NativeLoader](https://github.com/muahwii/OpenMW_NativeLoader)**.
+**ChitScript** is a 100% pure C++20, zero-dependency Windows x64 studio and ahead-of-time gameplay compiler for **OpenMW 0.49, 0.50, and 0.51+**. It compiles indentation-based `.chit` mods into nil-safe OpenMW-Lua packages + native C++20 `.dll` plugins, audits load orders, and links live to a running `openmw.exe` session via **[OpenMW_NativeLoader (CSSE)](https://github.com/muahwii/OpenMW_NativeLoader)**.
 
-## What It Does for Players & Mod Authors
-- **One-Click Load-Order & Script Auto-Fixer (`28` Audit Rules `CS001`-`CS901`):**
-  - Automatically fixes wrong plugin master ordering (`openmw.cfg`), duplicate/missing `content=` entries, missing `data=` paths, unreferenced `.omwscripts`, deprecated enums (`ShortBlade`), handler casing (`OnUpdate` -> `onUpdate`), and silent UTF-8 BOM encoding bugs.
-  - **Safe Snapshots & Rollback:** One-click **`Backup cfg`** and **`Restore cfg...`** plus automatic `.bak` backups before every batch fix.
-- **Shareable Modpack & SVG Health Badge Exporter (`Export Modpack...`):**
-  - Exports a ready-to-share `ChitScript_Health_Badge.svg` (`100/100` vector badge for Nexus/GitHub), clean `loadorder.txt`, and `Modpack_Audit_Report.md` in one click.
-- **Mod Author Release Packager (`Package Mod .zip...`):**
-  - Strips `.bak`, `.tmp`, `.git`, and cache files and exports a clean, upload-ready Nexus `.zip` archive in one click.
-- **Zero-Copy `Live OpenMW` Engine Link (`SDK v16` -- `58` Lua Symbols):**
-  - Attaches directly to a running `openmw.exe` at 4 Hz via Win32 shared memory to stream live FPS, frame time, RAM, 120 Hz C++ physics radar, x64 RVA hex bytes, and sub-microsecond Lua hotspots--plus an **Interactive Live Lua REPL & Editor Buffer Hot-Patcher** to run Lua code live without restarting OpenMW.
-- **VFS Override, Savegame (`.omwsave`), `openmw.log` & Frame-Time CSV Profiler:**
-  - Inspect mod file conflicts, missing `.omwsave` masters, MO2/OneDrive `openmw.log` errors (auto-mapped to offending mod files), and `overlay_telemetry.csv` 1%-low FPS metrics in GUI or headless CLI/CI mode.
+## Key Capabilities
+- **ChitLang Native C++20 AOT Compiler (`dist\chitlang.exe` / `chit.exe`):**
+  - Compiles expressive `.chit` gameplay scripts into complete OpenMW 0.51+ mod packages (`player.lua`, `global.lua`, `.omwscripts`, `l10n`) plus inline `cpp_native` C++20 `.dll` plugins.
+  - First-class **`import csse`** module binding directly into CSSE's LuaJIT 5.1 C-VM namespace (`csse.call`, `csse.resolve`, `csse.cosave_write`, `csse.cosave_read`, `csse.is_key_down`, `csse.consume_key`, `csse.sdk_version`).
+  - Built-in static validator and Lua 5.1 runtime sandbox (`chit validate-all examples\pack VALIDATION_REPORT.md` & `chit verify-all examples\pack` — `36/36` showcase presets passing with 0 errors).
+- **Native Win32 Dark IDE Studio (`dist\ChitScript.exe` — `1.2 MB` pure C++20):**
+  - RichEdit syntax highlighting, auto-indent, `Ctrl+F` Find, status bar, Load Order & `openmw.cfg` editor, `openmw.log` error inspector, and live shared-memory telemetry + Lua hot-injector (`Local\OpenMW_PluginState` / `Local\OpenMW_PluginCmd`).
+- **One-Click Load-Order & Script Auto-Fixer (`28` Audit Rules `CS001`–`CS901`):**
+  - Fixes wrong plugin master ordering (`openmw.cfg`), duplicate/missing `content=` entries, missing `data=` paths, unreferenced `.omwscripts`, deprecated enums (`ShortBlade`), handler casing (`OnUpdate` -> `onUpdate`), and silent UTF-8 BOM bugs with automatic `.bak` snapshots.
 
 ## Quick Start
-1. Download **`ChitScript-win64.zip`** from [GitHub Releases](https://github.com) (verify with `SHA256SUMS.txt`), extract it, and run **`ChitScript.exe`** (Windows x64 native C++20 binary).
-2. ChitScript automatically detects your **Mods Folder** and **`openmw.cfg`** on startup (or click **`Auto-Detect Paths`** under **Diagnostics & Config**), then press **`F5` (Scan)** and **`Batch Auto-Fix...`**.
-3. While playing OpenMW with `OpenMW_NativeLoader`, click **`Live OpenMW`** to inspect live telemetry or hot-inject Lua snippets.
-
-## Audit Rule Reference (v2.8.1)
-- **CS001, CS002, CS003, CS004, CS005 (Lua API):** Raycast guards, HUD visibility tables, skill enums, frame raycasts, hit handlers.
-- **CS010, CS011, CS012, CS013, CS014 (Encoding & Scripts):** UTF-8 BOM checks in Lua, YAML, and `.omwscripts` manifests.
-- **CS020, CS021, CS022, CS023, CS050, CS051, CS060 (Load Order & CFG):** Data paths, content entries, archives, empty folders, master ordering.
-- **CS030, CS040, CS044, CS045 (Lua Syntax & Context):** Block balance, handler casing, OS calls, script context rules.
-- **CS070, CS071, CS072, CS073, CS074, CS900, CS901 (NativeLoader & Custom):** Guards, SDK v16 symbols, version checks, overlay INI, custom JSON rules.
-
-## Troubleshooting
-- **Windows SmartScreen prompt on first launch:** Click **More info -> Run anyway** (standalone PyInstaller executable; verify integrity anytime against `SHA256SUMS.txt`).
-- **Custom or portable MO2 install not auto-detected:** Open **Diagnostics & Config**, click **Browse...** next to **Mods Folder** and **`openmw.cfg`**, or click **Auto-Detect Paths**.
-- **`Live OpenMW` shows disconnected:** Ensure `OpenMW_NativeLoader` (`version.dll` + `OpenMW_NativeBridge`) is installed and `openmw.exe` is actively running in-game.
-
-- **CS080 / CS081**: Orphaned `.lua` script file detection (`CS080`) and missing `l10n/<Domain>/en.yaml` key detection (`CS081`).
-
-## ChitLang Native C++20 Compiler (`chitlang.exe` v7.0.0)
-Write expressive, indentation-based `.chit` gameplay scripts that compile ahead-of-time into nil-safe **OpenMW 0.51+ Lua** (`PLAYER` + `GLOBAL` + `.omwscripts` + `l10n`) and inline **C++20 `OpenMW_NativeLoader` `.dll` plugins**:
-- **8 Tree-Shaken Standard Library Modules:** `math`, `entity`, `combat`, `world`, `native`, `events`, `ui`, and `inventory`.
-- **Language Features:** Indentation blocks (`:`), OOP `class` metatables, persistent savegame `state`, list comprehensions, multi-file `include`, `raw_lua:` escape hatch, and inline `cpp_native` DLL compilation.
-- **CLI Commands:** `chit new <ModName>`, `chit check <file.chit>`, `chit audit <file.chit>`, `chit build <file.chit>`, `chit pack <file.chit>`, and `chit watch <file.chit>`, and `chit dev [extra.chit]` (plus VS Code syntax extension in `editors/chitlang-vscode`).
+1. Build from source in pure C++20 (`x86_64-w64-mingw32-g++` + `windres`):
+   ```powershell
+   .\build.ps1 -Clean -Package
+   ```
+2. Run **`dist\ChitScript.exe`** for the Dark IDE Studio, or compile any `.chit` mod from the CLI:
+   ```powershell
+   chit compile-lua examples\pack\032_CsseSynchronousCppBridge.chit dist_lua
+   ```
+3. Launch OpenMW with **[OpenMW_NativeLoader (CSSE)](https://github.com/muahwii/OpenMW_NativeLoader)** installed and click **`Live OpenMW`** in ChitScript Studio to stream real-time telemetry or hot-inject Lua snippets.
