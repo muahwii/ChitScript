@@ -29,12 +29,14 @@ namespace fs = std::filesystem;
 #define IDC_BTN_DOCTOR  1014
 #define IDC_LIVE_EDIT   1015
 #define IDC_BTN_RELOAD  1016
+#define IDC_LUA_INJECT  1017
+#define IDC_BTN_INJECT  1018
 
 static HWND g_hWnd = nullptr, g_hTab = nullptr, g_hPath = nullptr, g_hCode = nullptr, g_hLog = nullptr;
 static HWND g_hBtnNew = nullptr, g_hBtnOpen = nullptr, g_hBtnSave = nullptr;
 static HWND g_hBtnFmt = nullptr, g_hBtnLint = nullptr, g_hBtnAudit = nullptr, g_hBtnEmit = nullptr;
 static HWND g_hBtnBuild = nullptr, g_hBtnDev = nullptr, g_hBtnDoctor = nullptr;
-static HWND g_hLive = nullptr, g_hBtnReload = nullptr;
+static HWND g_hLive = nullptr, g_hBtnReload = nullptr, g_hLuaInj = nullptr, g_hBtnInj = nullptr;
 static int g_activeTab = 0;
 static HFONT g_hUiFont = nullptr, g_hCodeFont = nullptr;
 static HBRUSH g_hBgBrush = nullptr, g_hEditBrush = nullptr;
@@ -279,7 +281,9 @@ static void LayoutControls(int w, int h) {
     MoveWindow(g_hBtnDev,    w - 130, btnY, 120, 26, TRUE);
 
     MoveWindow(g_hLog, 10, btnY + 32, w - 20, h - (btnY + 38), TRUE);
-    if (g_hLive) MoveWindow(g_hLive, 10, 42, w - 20, h - 86, TRUE);
+    if (g_hLive) MoveWindow(g_hLive, 10, 42, w - 20, h - 122, TRUE);
+    if (g_hLuaInj) MoveWindow(g_hLuaInj, 10, h - 72, w - 190, 26, TRUE);
+    if (g_hBtnInj) MoveWindow(g_hBtnInj, w - 174, h - 72, 164, 26, TRUE);
     if (g_hBtnReload) MoveWindow(g_hBtnReload, 10, h - 36, 180, 26, TRUE);
 }
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -318,7 +322,11 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hBtnEmit   = CreateWindowExA(0, "BUTTON", "Emit Lua",       WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_EMIT, nullptr, nullptr);
             g_hBtnDoctor = CreateWindowExA(0, "BUTTON", "Doctor CFG",     WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DOCTOR, nullptr, nullptr);
             g_hLive      = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_LIVE_EDIT, nullptr, nullptr);
+            g_hLuaInj    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "ui.showMessage('Hello from ChitScript C++20!')", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
+            g_hBtnInj    = CreateWindowExA(0, "BUTTON", "Run Lua in OpenMW", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_INJECT, nullptr, nullptr);
             g_hBtnReload = CreateWindowExA(0, "BUTTON", "Hot-Reload Native DLLs", WS_CHILD, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_RELOAD, nullptr, nullptr);
+            SendMessageA(g_hLuaInj, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
+            SendMessageA(g_hBtnInj, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SendMessageA(g_hLive, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hBtnReload, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SetTimer(hWnd, 1, 1000, nullptr);
@@ -364,6 +372,8 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
                     ShowWindow(c, showEd);
                 }
                 ShowWindow(g_hLive, showLv);
+                ShowWindow(g_hLuaInj, showLv);
+                ShowWindow(g_hBtnInj, showLv);
                 ShowWindow(g_hBtnReload, showLv);
                 if (g_activeTab == 1) SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str());
             }
@@ -386,6 +396,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             else if (id == IDC_BTN_EMIT) RunChitCommand("emit");
             else if (id == IDC_BTN_DOCTOR) RunChitCommand("doctor");
             else if (id == IDC_BTN_RELOAD) SendOpenMWPluginCmd("reload_all");
+            else if (id == IDC_BTN_INJECT) { std::string snip = GetWinText(g_hLuaInj); if (!snip.empty()) { SendOpenMWPluginCmd("EvalLua|" + snip); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); } }
             else if (id == IDC_BTN_BUILD) RunChitCommand("build");
             else if (id == IDC_BTN_DEV) RunChitCommand("dev");
             else if (id == IDC_BTN_OPEN || id == IDC_BTN_NEW) {

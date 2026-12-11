@@ -766,7 +766,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.15\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.16\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -859,6 +859,36 @@ int main(int argc, char** argv) {
             fs::remove_all(tmpRoot);
             BuildChitFile(src, tmpRoot);
             std::puts(("[LINT] " + src.filename().string() + " passed compiler check (" + std::to_string(warnings) + " style warnings)").c_str());
+        } else if (a1 == "docs") {
+            fs::path outMd = (argc >= 3) ? fs::path(argv[2]) : fs::path("CHITLANG_REFERENCE.md");
+            std::string doc =
+                "# ChitLang Language Reference (v2.16)\n\n"
+                "## Declarations & Structure\n"
+                "- `mod \"Name\" version \"x.y.z\"` -- Mod header & `.omwscripts` manifest metadata\n"
+                "- `import math, entity, combat, world, native, events, ui, inventory` -- Tree-shaken stdlib imports\n"
+                "- `const NAME = expr` / `state var = expr` -- Constants & persistent savegame state\n"
+                "- `enum Name:` / `class Name:` / `def fn(a: float) -> float:` -- Enums, OOP metatables, and typed functions\n"
+                "- `cpp_native fn(double x):` / `raw_lua:` -- Inline C++20 DLL plugins & raw Lua escape hatch\n\n"
+                "## Control Flow & Lifecycle Events\n"
+                "- `if` / `elif` / `else`, `unless cond:`, `match expr:` / `case val:` / `case _:`, `guard cond:`\n"
+                "- `for x in list:`, `while cond:`, `repeat N:`, `break`\n"
+                "- `on init:`, `on save:`, `on load:`, `on frame(dt):`, `every Ns:`\n"
+                "- `on key(\"X\"):`, `on key_release(\"X\"):`, `on mouse_click:`\n"
+                "- `on hit(attacker, target, dmg):`, `on activate:`, `on equip:`, `on event(\"Name\"):`\n\n"
+                "## Built-in Gameplay Verbs\n"
+                "- `raycast(dist)` -- Casts crosshair ray (`ray.hit`, `ray.actor`, `ray.pos`, `ray.dist`)\n"
+                "- `damage target, amt` / `knockback target, force` / `push target, vx, vy, vz`\n"
+                "- `heal amt` / `restore_magicka amt` / `restore_fatigue amt`\n"
+                "- `spawn \"record_id\" at pos` / `vfx \"mesh.nif\" at pos` / `sound \"sound_id\"`\n"
+                "- `give \"record_id\", count` / `take \"record_id\", count` / `teleport cell, pos` / `set_scale target, s`\n"
+                "- `shake intensity, sec` / `rumble intensity, sec` / `hitstop ms` / `cap_fps n`\n"
+                "- `banner \"text\", sec` / `say \"text\"` / `notify \"text\"` / `log \"text\"` / `broadcast \"Event\"`\n\n"
+                "## Player & Ray Properties\n"
+                "- `player.hp`, `player.max_hp`, `player.magicka`, `player.max_magicka`, `player.fatigue`, `player.max_fatigue`\n"
+                "- `player.level`, `player.sneaking`, `player.running`, `player.pos`, `player.cell`, `player.forward`\n"
+                "- `ray.hit`, `ray.actor`, `ray.pos`, `ray.dist`\n";
+            WriteTextFile(outMd, doc);
+            std::puts(("[DOCS] Generated " + outMd.string()).c_str());
         } else if (a1 == "emit") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
             fs::path src = argv[2];
