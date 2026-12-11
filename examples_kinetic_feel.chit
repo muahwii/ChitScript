@@ -1,4 +1,4 @@
-mod "KineticFeel" version "2.5.0"
+mod "KineticFeel" version "2.8.0"
 import math, entity, combat, world, native, events, ui, inventory
 from combat import apply_damage, in_front
 
@@ -11,23 +11,39 @@ class ComboMeter:
     def __init__(self, max_hits):
         self.hits = 0
         self.max_hits = max_hits
+        self.idle_sec = 0
 
     def register(self, dmg):
         self.hits += 1
+        self.idle_sec = 0
         pct = math.clamp(self.hits / self.max_hits, 0.0, 1.0)
         ui.text("combo_lbl", 24, 24, "COMBO x{self.hits} ({dmg} DMG)")
         ui.bar("combo_bar", 24, 46, 180, 10, pct)
 
+    def tick(self):
+        if self.hits > 0:
+            self.idle_sec += 1
+            if self.idle_sec >= 5:
+                self.hits = 0
+                self.idle_sec = 0
+                ui.clear("combo_lbl")
+                ui.clear("combo_bar")
+
 meter = ComboMeter.new(10)
+
+every 1.0s:
+    meter:tick()
 
 on hit(attacker, target, dmg):
     guard entity.is_alive(target) and dmg >= 15
     meter:register(dmg)
     imp = cpp.kinetic_impulse(dmg)
+    dt_ms = math.clamp(native.frame_ms(), 4.0, 33.3)
+    stop_ms = math.round(45.0 * (16.67 / dt_ms), 0)
     force = math.clamp(dmg / 40.0, 0.25, 1.0)
     native.rumble(force, 0.18)
-    native.hitstop(45)
-    say "Impulse {imp}N @ {native.fps()} FPS"
+    native.hitstop(math.clamp(stop_ms, 25, 75))
+    say "Impulse {imp}N @ {math.round(native.fps(), 0)} FPS ({math.round(dt_ms, 1)} ms)"
 
 on key("G"):
     raycast(1200)
@@ -40,6 +56,5 @@ on key("H"):
     for e in enemies:
         apply_damage(e, 12)
     events.broadcast_near(600, "ChitShockwave", { power = 12 })
-    raw_lua:
-        print("[KineticFeel] Shockwave fired via raw_lua block")
+    native.banner("KINETIC SHOCKWAVE: {len(enemies)} HIT", 1.8)
     say "Frontal shockwave hit {len(enemies)} targets!"
