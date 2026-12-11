@@ -43,6 +43,44 @@ local math_lib = {
             ],
         },
     },
+    "entity": {
+        "player_requires": [],
+        "player_lua": """
+local entity = {
+    is_alive = function(a)
+        if not a or not a:isValid() or not types.Actor.objectIsInstance(a) then return false end
+        return types.Actor.stats.dynamic.health(a).current > 0
+    end,
+    get_hp = function(a)
+        if not a or not a:isValid() then return 0 end
+        return types.Actor.stats.dynamic.health(a).current
+    end,
+    get_stamina = function(a)
+        if not a or not a:isValid() then return 0 end
+        return types.Actor.stats.dynamic.fatigue(a).current
+    end,
+    has_item = function(a, recordId)
+        if not a or not a:isValid() then return false end
+        return types.Actor.inventory(a):countOf(tostring(recordId)) > 0
+    end,
+    teleport = function(a, cellName, pos)
+        if not a or not a:isValid() then return end
+        core.sendGlobalEvent("_ChitStdTeleport", { target = a, cell = tostring(cellName or ""), pos = pos })
+    end,
+    set_scale = function(a, scale)
+        if not a or not a:isValid() then return end
+        core.sendGlobalEvent("_ChitStdScale", { target = a, scale = tonumber(scale) or 1.0 })
+    end,
+}""",
+        "global_handlers": {
+            "_ChitStdTeleport": [
+                "            if data and data.target and data.target:isValid() then data.target:teleport(data.cell or '', data.pos) end"
+            ],
+            "_ChitStdScale": [
+                "            if data and data.target and data.target:isValid() then data.target:setScale(data.scale or 1.0) end"
+            ],
+        },
+    },
     "combat": {
         "player_requires": ["local util = require('openmw.util')"],
         "player_lua": """
