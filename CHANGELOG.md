@@ -1,3 +1,8 @@
+## v2.9.0
+- **Native C++20 Compiler (chitlang.exe v2.9.0 -- Zero Python):** Added chit dev one-command auto-close + compile + chit doctor + windowed OpenMW launch + live log error watchdog.
+- **Standard Library & LuaJIT Fixes:** Added inventory.snatch_from(target) (telekinetic loot extraction with Sneak/crouch detection & StartAIPackage Combat hostility), world.vfx(mesh, pos), local 'Hit' event dispatch in combat.apply_damage, LuaJIT userdata-safe ui / math stdlib shadowing, and dual key.code + key.symbol keybindings.
+- **VS Code Extension (editors/chitlang-vscode):** Added TextMate grammar (chitlang.tmLanguage.json), language indentation rules, and code snippets (chitmod, chitcpp, chithit, chitkey).
+- **GitHub Linguist Support:** Configured .gitattributes for .chit syntax highlighting and language bar detection.
 ## v2.8.1
 - **Combined `CS070` + `CS072` Guard Priority Fix:** When a single `I.OpenMWNative` statement triggers both `CS070` and `CS072`, `auto_check_and_patch` now emits the full `if I.OpenMWNative and (I.OpenMWNative.version or 0) >= <N> then ... end` guard in one pass (`100/100` health).
 

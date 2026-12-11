@@ -1,0 +1,100 @@
+{
+  "$schema": "https://githubusercontent.com",
+  "name": "ChitLang",
+  "scopeName": "source.chitlang",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#events" },
+    { "include": "#native_blocks" },
+    { "include": "#keywords" },
+    { "include": "#stdlib" },
+    { "include": "#functions" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        { "name": "comment.line.number-sign.chitlang", "match": "#.*$" },
+        { "name": "comment.line.double-slash.chitlang", "match": "//.*$" }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.chitlang",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.chitlang", "match": "\\\\." },
+            {
+              "name": "meta.embedded.expression.chitlang",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.section.embedded.begin.chitlang" } },
+              "endCaptures": { "0": { "name": "punctuation.section.embedded.end.chitlang" } },
+              "patterns": [{ "include": "$self" }]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.chitlang",
+          "begin": "'",
+          "end": "'",
+          "patterns": [{ "name": "constant.character.escape.chitlang", "match": "\\\\." }]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        { "name": "constant.numeric.duration.chitlang", "match": "\\b\\d+(?:\\.\\d+)?(?:ms|s)\\b" },
+        { "name": "constant.numeric.float.chitlang", "match": "\\b\\d+\\.\\d+\\b" },
+        { "name": "constant.numeric.integer.chitlang", "match": "\\b\\d+\\b" }
+      ]
+    },
+    "events": {
+      "patterns": [
+        {
+          "name": "keyword.control.event.chitlang",
+          "match": "\\b(on\\s+(?:hit|key|save|load|activate|equip|cell_change)|every)\\b"
+        }
+      ]
+    },
+    "native_blocks": {
+      "patterns": [
+        {
+          "name": "storage.type.native.chitlang",
+          "match": "\\b(cpp_native|raw_lua)\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.chitlang",
+          "match": "\\b(mod|version|import|from|include|class|def|return|if|elif|else|for|in|while|guard|say|state|and|or|not)\\b"
+        },
+        {
+          "name": "constant.language.chitlang",
+          "match": "\\b(True|False|None|self)\\b"
+        }
+      ]
+    },
+    "stdlib": {
+      "patterns": [
+        {
+          "name": "support.class.stdlib.chitlang",
+          "match": "\\b(math|entity|combat|world|native|events|ui|inventory|cpp|player|ray)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "entity.name.function.chitlang",
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()"
+        }
+      ]
+    }
+  }
+}

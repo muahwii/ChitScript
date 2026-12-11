@@ -1,0 +1,43 @@
+{
+  "ChitLang Mod Header": {
+    "prefix": "chitmod",
+    "body": [
+      "mod \"${1:MyOpenMWMod}\" version \"${2:1.0.0}\"",
+      "import math, entity, combat, world, native, events, ui, inventory",
+      "",
+      "$0"
+    ],
+    "description": "Scaffold a new ChitLang mod header with standard library imports"
+  },
+  "Inline C++20 Native Function": {
+    "prefix": "chitcpp",
+    "body": [
+      "cpp_native ${1:compute_force}(double ${2:x}):",
+      "    double res = ${2:x} * 1.5;",
+      "    char buf[64];",
+      "    std::snprintf(buf, sizeof(buf), \"%.2f\", res);",
+      "    return std::string(buf);"
+    ],
+    "description": "Define an inline C++20 function compiled into a hot-reloadable OpenMW_NativeLoader DLL"
+  },
+  "On Hit Handler": {
+    "prefix": "chithit",
+    "body": [
+      "on hit(attacker, target, dmg):",
+      "    guard entity.is_alive(target) and dmg >= ${1:15}",
+      "    native.rumble(${2:0.5}, ${3:0.18})",
+      "    native.hitstop(${4:45})",
+      "    $0"
+    ],
+    "description": "Create an OpenMW combat Hit event handler with guard, rumble, and hitstop"
+  },
+  "On Key Handler": {
+    "prefix": "chitkey",
+    "body": [
+      "on key(\"${1:V}\"):",
+      "    raycast(${2:750})",
+      "    $0"
+    ],
+    "description": "Bind a key press handler with crosshair raycast"
+  }
+}

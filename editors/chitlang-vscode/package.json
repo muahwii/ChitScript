@@ -1,0 +1,41 @@
+{
+  "name": "chitlang",
+  "displayName": "ChitLang for OpenMW",
+  "description": "Syntax highlighting, indentation rules, and gameplay snippets for ChitLang (.chit) OpenMW C++20/Lua mods.",
+  "version": "2.9.0",
+  "publisher": "muahwii",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "chitlang",
+        "aliases": ["ChitLang", "chitlang", "ChitScript"],
+        "extensions": [".chit"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "chitlang",
+        "scopeName": "source.chitlang",
+        "path": "./syntaxes/chitlang.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "chitlang",
+        "path": "./snippets/chitlang.json"
+      }
+    ]
+  }
+}
