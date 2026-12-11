@@ -100,11 +100,11 @@ static void HighlightChitSyntax() {
     static const std::unordered_set<std::string> kws = {
         "mod", "version", "import", "from", "include", "class", "def", "return",
         "if", "elif", "else", "for", "in", "while", "guard", "say", "state",
-        "match", "case", "const", "enum", "unless", "until", "repeat", "break", "spawn", "sound", "vfx", "give", "take", "heal", "banner", "damage", "knockback", "push", "shake", "rumble", "hitstop", "restore_magicka", "restore_fatigue", "teleport", "set_scale", "notify", "log", "broadcast", "cap_fps", "once", "cooldown", "after", "until", "forever", "slowmo", "normal_time", "stop_music", "hud_clear_all", "bench_start", "bench_end", "borderless", "windowed", "gc_step", "set_time_scale", "advance_time", "set_hour", "set_weather", "play_music", "kill", "resurrect", "calm", "flee", "follow", "attack_target", "add_spell", "remove_spell", "set_attr", "set_skill", "add_item", "remove_item", "equip_item", "add_gold", "spend_gold", "toast", "hud_text", "hud_bar", "hud_clear", "emit", "emit_global", "and", "or", "not", "True", "False", "None", "self"
+        "match", "case", "const", "enum", "unless", "until", "repeat", "break", "spawn", "sound", "vfx", "give", "take", "heal", "banner", "damage", "knockback", "push", "shake", "rumble", "hitstop", "restore_magicka", "restore_fatigue", "teleport", "set_scale", "notify", "log", "broadcast", "cap_fps", "once", "cooldown", "after", "until", "forever", "slowmo", "normal_time", "stop_music", "hud_clear_all", "bench_start", "bench_end", "borderless", "windowed", "gc_step", "set_time_scale", "advance_time", "set_hour", "set_weather", "play_music", "kill", "resurrect", "calm", "flee", "follow", "attack_target", "add_spell", "remove_spell", "set_attr", "set_skill", "add_item", "remove_item", "equip_item", "add_gold", "spend_gold", "toast", "hud_text", "hud_bar", "hud_clear", "emit", "emit_global", "slowmo_25", "slowmo_50", "turbo_time", "dawn", "noon", "dusk", "midnight", "clear_weather", "rain_weather", "storm_weather", "ash_weather", "blight_weather", "snow_weather", "unequip_all", "show_hud", "hide_hud", "bleed", "cripple", "sunder", "absorb_health", "absorb_magicka", "absorb_fatigue", "cleave", "chain_lightning", "ignite", "frost_slow", "shock_stun", "execute", "disarm", "stagger", "and", "or", "not", "True", "False", "None", "self"
     };
     static const std::unordered_set<std::string> natives = { "cpp_native", "raw_lua" };
     static const std::unordered_set<std::string> stdmods = {
-        "math", "entity", "combat", "world", "native", "events", "ui", "inventory", "cpp", "player", "ray", "camera", "input", "time"
+        "math", "entity", "combat", "world", "native", "events", "ui", "inventory", "cpp", "player", "ray", "camera", "input", "time", "target"
     };
 
     LONG n = (LONG)clean.size();
@@ -305,7 +305,7 @@ static void UpdateCursorStatus() {
     SendMessageA(g_hCode, EM_EXGETSEL, 0, (LPARAM)&cr);
     LRESULT ln = SendMessageA(g_hCode, EM_EXLINEFROMCHAR, 0, (LPARAM)cr.cpMin);
     LRESULT lineStart = SendMessageA(g_hCode, EM_LINEINDEX, (WPARAM)ln, 0);
-    std::string st = "  Ln " + std::to_string((long)ln + 1) + ", Col " + std::to_string((long)(cr.cpMin - lineStart) + 1) + "   |   ChitLang v3.0.0 (Pure C++20)   |   Ctrl+S Save | Ctrl+F Find | Ctrl+L Lint | F5 Build & Launch";
+    std::string st = "  Ln " + std::to_string((long)ln + 1) + ", Col " + std::to_string((long)(cr.cpMin - lineStart) + 1) + "   |   ChitLang v4.0.0 (Pure C++20)   |   Ctrl+S Save | Ctrl+F Find | Ctrl+L Lint | F5 Build & Launch";
     SetWindowTextA(g_hStatus, st.c_str());
 }
 
@@ -424,7 +424,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hBtnPack   = CreateWindowExA(0, "BUTTON", "Package ZIP",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
             g_hCfg       = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
             g_hOmwLog    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
-            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v3.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
+            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v4.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
             g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
             SendMessageA(g_hBtnPack, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SendMessageA(g_hCfg, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
@@ -448,7 +448,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hCode, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hLog,  WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
 
-            AppendLog("ChitLang Studio v3.0.0 -- Native C++20 OpenMW Compiler & IDE");
+            AppendLog("ChitLang Studio v4.0.0 -- Native C++20 OpenMW Compiler & IDE");
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;
@@ -581,7 +581,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     wc.lpszClassName = "ChitScriptNativeGuiClass";
     RegisterClassExA(&wc);
 
-    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v3.0.0 -- Native C++20 OpenMW Studio (Dark IDE)",
+    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v4.0.0 -- Native C++20 OpenMW Studio (Dark IDE)",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);
