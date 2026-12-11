@@ -2,11 +2,14 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <commdlg.h>
+#include <richedit.h>
+#include <dwmapi.h>
 #include <string>
 #include <vector>
 #include <fstream>
 #include <sstream>
 #include <filesystem>
+#include <unordered_set>
 
 namespace fs = std::filesystem;
 
@@ -30,6 +33,8 @@ static HWND g_hBtnNew = nullptr, g_hBtnOpen = nullptr, g_hBtnSave = nullptr;
 static HWND g_hBtnFmt = nullptr, g_hBtnLint = nullptr, g_hBtnAudit = nullptr, g_hBtnEmit = nullptr;
 static HWND g_hBtnBuild = nullptr, g_hBtnDev = nullptr, g_hBtnDoctor = nullptr;
 static HFONT g_hUiFont = nullptr, g_hCodeFont = nullptr;
+static HBRUSH g_hBgBrush = nullptr, g_hEditBrush = nullptr;
+static bool g_isHighlighting = false;
 
 static std::string GetWinText(HWND h) {
     int len = GetWindowTextLengthA(h);
@@ -51,6 +56,81 @@ static void AppendLog(const std::string& msg) {
     SendMessageA(g_hLog, EM_REPLACESEL, FALSE, (LPARAM)norm.c_str());
 }
 
+static void SetRangeColor(HWND hRich, LONG start, LONG end, COLORREF col) {
+    CHARRANGE cr{ start, end };
+    SendMessageA(hRich, EM_EXSETSEL, 0, (LPARAM)&cr);
+    CHARFORMATA cf{};
+    cf.cbSize = sizeof(cf);
+    cf.dwMask = CFM_COLOR;
+    cf.crTextColor = col;
+    SendMessageA(hRich, EM_SETCHARFORMAT, SCF_SELECTION, (LPARAM)&cf);
+}
+
+static void HighlightChitSyntax() {
+    if (!g_hCode || g_isHighlighting) return;
+    g_isHighlighting = true;
+    SendMessageA(g_hCode, WM_SETREDRAW, FALSE, 0);
+
+    CHARRANGE savedSel{};
+    SendMessageA(g_hCode, EM_EXGETSEL, 0, (LPARAM)&savedSel);
+    POINT scrollPt{};
+    SendMessageA(g_hCode, EM_GETSCROLLPOS, 0, (LPARAM)&scrollPt);
+
+    std::string text = GetWinText(g_hCode);
+    std::string clean;
+    for (char c : text) if (c != '\r') clean += c;
+
+    SetRangeColor(g_hCode, 0, (LONG)clean.size(), RGB(230, 237, 243));
+
+    static const std::unordered_set<std::string> kws = {
+        "mod", "version", "import", "from", "include", "class", "def", "return",
+        "if", "elif", "else", "for", "in", "while", "guard", "say", "state",
+        "match", "case", "and", "or", "not", "True", "False", "None", "self"
+    };
+    static const std::unordered_set<std::string> natives = { "cpp_native", "raw_lua" };
+    static const std::unordered_set<std::string> stdmods = {
+        "math", "entity", "combat", "world", "native", "events", "ui", "inventory", "cpp", "player", "ray"
+    };
+
+    LONG n = (LONG)clean.size();
+    LONG i = 0;
+    while (i < n) {
+        if (clean[i] == '#' || (clean[i] == '/' && i + 1 < n && clean[i + 1] == '/')) {
+            LONG start = i;
+            while (i < n && clean[i] != '\n') i++;
+            SetRangeColor(g_hCode, start, i, RGB(139, 148, 158));
+        } else if (clean[i] == '"' || clean[i] == '\'') {
+            char q = clean[i];
+            LONG start = i++;
+            while (i < n && clean[i] != '\n') {
+                if (clean[i] == '\\' && i + 1 < n) { i += 2; continue; }
+                if (clean[i] == q) { i++; break; }
+                i++;
+            }
+            SetRangeColor(g_hCode, start, i, RGB(165, 214, 255));
+        } else if (std::isalpha((unsigned char)clean[i]) || clean[i] == '_') {
+            LONG start = i;
+            while (i < n && (std::isalnum((unsigned char)clean[i]) || clean[i] == '_')) i++;
+            std::string tok = clean.substr((size_t)start, (size_t)(i - start));
+            if (tok == "on" || tok == "every") SetRangeColor(g_hCode, start, i, RGB(121, 192, 255));
+            else if (natives.count(tok)) SetRangeColor(g_hCode, start, i, RGB(210, 168, 255));
+            else if (kws.count(tok)) SetRangeColor(g_hCode, start, i, RGB(255, 123, 114));
+            else if (stdmods.count(tok)) SetRangeColor(g_hCode, start, i, RGB(126, 231, 135));
+        } else if (std::isdigit((unsigned char)clean[i])) {
+            LONG start = i;
+            while (i < n && (std::isalnum((unsigned char)clean[i]) || clean[i] == '.')) i++;
+            SetRangeColor(g_hCode, start, i, RGB(121, 192, 255));
+        } else {
+            i++;
+        }
+    }
+
+    SendMessageA(g_hCode, EM_EXSETSEL, 0, (LPARAM)&savedSel);
+    SendMessageA(g_hCode, EM_SETSCROLLPOS, 0, (LPARAM)&scrollPt);
+    SendMessageA(g_hCode, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(g_hCode, nullptr, FALSE);
+    g_isHighlighting = false;
+}
 static void LoadChitFileToEditor(const fs::path& p) {
     if (!fs::exists(p)) return;
     SetWindowTextA(g_hPath, p.string().c_str());
@@ -65,6 +145,7 @@ static void LoadChitFileToEditor(const fs::path& p) {
         else if (c != '\r') crlf += c;
     }
     SetWindowTextA(g_hCode, crlf.c_str());
+    HighlightChitSyntax();
     AppendLog("[LOADED] " + p.string());
 }
 
@@ -95,6 +176,7 @@ static fs::path ResolveChitExe() {
     if (fs::exists(dir / "dist" / "chitlang.exe")) return dir / "dist" / "chitlang.exe";
     return "chitlang.exe";
 }
+
 static void RunChitCommand(const std::string& subcmd, bool reloadAfter = false) {
     if (subcmd != "doctor" && !SaveEditorToFile()) return;
     fs::path exe = ResolveChitExe();
@@ -148,7 +230,7 @@ static void LayoutControls(int w, int h) {
     MoveWindow(g_hBtnSave, w - 86,  top, 76, 24, TRUE);
 
     int barH = 30;
-    int logH = 140;
+    int logH = 145;
     int codeY = top + 30;
     int codeH = h - codeY - barH - logH - 18;
     if (codeH < 120) codeH = 120;
@@ -165,17 +247,21 @@ static void LayoutControls(int w, int h) {
 
     MoveWindow(g_hLog, 10, btnY + 32, w - 20, h - (btnY + 38), TRUE);
 }
-
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            g_hUiFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-            g_hCodeFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
+            BOOL darkMode = TRUE;
+            DwmSetWindowAttribute(hWnd, 20, &darkMode, sizeof(darkMode));
+
+            g_hBgBrush   = CreateSolidBrush(RGB(13, 17, 23));
+            g_hEditBrush = CreateSolidBrush(RGB(22, 27, 34));
+            g_hUiFont    = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
+            g_hCodeFont  = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
 
             g_hTab = CreateWindowExA(0, WC_TABCONTROLA, "", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 0, 0, 0, 0, hWnd, (HMENU)IDC_TAB, nullptr, nullptr);
             TCITEMA tie{};
             tie.mask = TCIF_TEXT;
-            tie.pszText = const_cast<char*>("ChitLang C++20 Studio (Zero Python)");
+            tie.pszText = const_cast<char*>("ChitLang C++20 Studio (Dark IDE -- Zero Python)");
             TabCtrl_InsertItem(g_hTab, 0, &tie);
 
             g_hPath = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
@@ -183,8 +269,11 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hBtnOpen = CreateWindowExA(0, "BUTTON", "Open...", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_OPEN, nullptr, nullptr);
             g_hBtnSave = CreateWindowExA(0, "BUTTON", "Save",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_SAVE, nullptr, nullptr);
 
-            g_hCode = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, 0, 0, 0, 0, hWnd, (HMENU)IDC_CODE_EDIT, nullptr, nullptr);
-            g_hLog  = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_LOG_EDIT, nullptr, nullptr);
+            g_hCode = CreateWindowExA(WS_EX_CLIENTEDGE, "RICHEDIT50W", "", WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, 0, 0, 0, 0, hWnd, (HMENU)IDC_CODE_EDIT, nullptr, nullptr);
+            SendMessageA(g_hCode, EM_SETBKGNDCOLOR, 0, (LPARAM)RGB(22, 27, 34));
+            SendMessageA(g_hCode, EM_SETEVENTMASK, 0, ENM_CHANGE);
+
+            g_hLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_LOG_EDIT, nullptr, nullptr);
 
             g_hBtnFmt    = CreateWindowExA(0, "BUTTON", "Format (fmt)",   WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_FMT, nullptr, nullptr);
             g_hBtnLint   = CreateWindowExA(0, "BUTTON", "Lint (lint)",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_LINT, nullptr, nullptr);
@@ -200,16 +289,34 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hCode, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hLog,  WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
 
-            AppendLog("ChitScript Native C++20 Studio v2.11.0 (100% Pure C++20 -- Zero Python)");
+            AppendLog("ChitScript Native C++20 Studio v2.12.0 (Dark IDE + Syntax Highlighting -- Zero Python)");
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;
+        }
+        case WM_CTLCOLOREDIT:
+        case WM_CTLCOLORSTATIC: {
+            HDC hdc = (HDC)wParam;
+            HWND hCtl = (HWND)lParam;
+            if (hCtl == g_hLog) {
+                SetTextColor(hdc, RGB(126, 231, 135));
+                SetBkColor(hdc, RGB(13, 17, 23));
+                return (LRESULT)g_hBgBrush;
+            }
+            SetTextColor(hdc, RGB(230, 237, 243));
+            SetBkColor(hdc, RGB(22, 27, 34));
+            return (LRESULT)g_hEditBrush;
         }
         case WM_SIZE:
             LayoutControls(LOWORD(lParam), HIWORD(lParam));
             return 0;
         case WM_COMMAND: {
             int id = LOWORD(wParam);
+            int code = HIWORD(wParam);
+            if (id == IDC_CODE_EDIT && code == EN_CHANGE) {
+                HighlightChitSyntax();
+                return 0;
+            }
             if (id == IDC_BTN_SAVE) SaveEditorToFile();
             else if (id == IDC_BTN_FMT) RunChitCommand("fmt", true);
             else if (id == IDC_BTN_LINT) RunChitCommand("lint");
@@ -251,6 +358,8 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_DESTROY:
             if (g_hUiFont) DeleteObject(g_hUiFont);
             if (g_hCodeFont) DeleteObject(g_hCodeFont);
+            if (g_hBgBrush) DeleteObject(g_hBgBrush);
+            if (g_hEditBrush) DeleteObject(g_hEditBrush);
             PostQuitMessage(0);
             return 0;
     }
@@ -258,6 +367,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
 }
 
 int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
+    LoadLibraryA("msftedit.dll");
     INITCOMMONCONTROLSEX icex{ sizeof(icex), ICC_TAB_CLASSES };
     InitCommonControlsEx(&icex);
 
@@ -265,18 +375,26 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE, LPSTR, int nCmdShow) {
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInst;
+    wc.hIcon = LoadIconA(hInst, MAKEINTRESOURCEA(1));
     wc.hCursor = LoadCursorA(nullptr, IDC_ARROW);
-    wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
+    wc.hbrBackground = CreateSolidBrush(RGB(13, 17, 23));
     wc.lpszClassName = "ChitScriptNativeGuiClass";
     RegisterClassExA(&wc);
 
-    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v2.11.0 -- Native C++20 OpenMW Studio (Zero Python)",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1020, 720, nullptr, nullptr, hInst, nullptr);
+    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v2.12.0 -- Native C++20 OpenMW Studio (Dark IDE)",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);
 
     MSG msg{};
     while (GetMessageA(&msg, nullptr, 0, 0)) {
+        if (msg.message == WM_KEYDOWN && (GetKeyState(VK_CONTROL) & 0x8000)) {
+            if (msg.wParam == 'S') { SaveEditorToFile(); continue; }
+            if (msg.wParam == 'L') { RunChitCommand("lint"); continue; }
+        } else if (msg.message == WM_KEYDOWN && msg.wParam == VK_F5) {
+            RunChitCommand("dev");
+            continue;
+        }
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
