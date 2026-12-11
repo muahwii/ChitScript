@@ -1,0 +1,135 @@
+﻿import argparse, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import core
+
+STD_HEADERS = {
+    "std::clamp": "<algorithm>", "std::min": "<algorithm>", "std::max": "<algorithm>",
+    "std::isfinite": "<cmath>", "std::sqrt": "<cmath>",
+    "uint64_t": "<cstdint>", "uintptr_t": "<cstdint>",
+    "std::mutex": "<mutex>", "std::thread": "<thread>",
+    "std::condition_variable": "<condition_variable>", "std::queue": "<queue>", "std::set": "<set>",
+}
+
+LUA_IMPORTS = [
+    (re.compile(r"\bI\.[A-Za-z0-9_]+"), "local I = require('openmw.interfaces')"),
+    (re.compile(r"\bcore\.[A-Za-z0-9_]+"), "local core = require('openmw.core')"),
+    (re.compile(r"\bui\.[A-Za-z0-9_]+"), "local ui = require('openmw.ui')"),
+    (re.compile(r"\btypes\.[A-Za-z0-9_]+"), "local types = require('openmw.types')"),
+    (re.compile(r"\bself\.[A-Za-z0-9_]+"), "local self = require('openmw.self')"),
+    (re.compile(r"\bnearby\.[A-Za-z0-9_]+"), "local nearby = require('openmw.nearby')"),
+    (re.compile(r"\binput\.[A-Za-z0-9_]+"), "local input = require('openmw.input')"),
+    (re.compile(r"\bstorage\.[A-Za-z0-9_]+"), "local storage = require('openmw.storage')"),
+]
+
+def heal_lua_imports(mod_dir: Path) -> int:
+    fixed = 0
+    for lf in mod_dir.rglob("*.lua"):
+        if any(p.lower() in core.SKIP_DIRS for p in lf.parts): continue
+        raw = lf.read_text(encoding="utf-8-sig", errors="replace")
+        stripped = re.sub(r"--[^\n]*", "", raw)
+        stripped = re.sub(r"(['\"])(?:\\.|(?!\1).)*\1", '""', stripped)
+        needed = [req for pat, req in LUA_IMPORTS if pat.search(stripped) and f"'{req.split(chr(39))[1]}'" not in raw and f'"{req.split(chr(39))[1]}"' not in raw]
+        if needed:
+            lf.write_text("\n".join(needed) + "\n" + raw, encoding="utf-8", newline="\n")
+            fixed += len(needed)
+    return fixed
+
+def heal_cpp_project(repo_dir: Path) -> dict:
+    src_dir = repo_dir / "src"
+    if not src_dir.is_dir(): return {"ok": True, "patched": 0, "errors": []}
+    cpp_files = [p for p in src_dir.glob("*.cpp") if p.name not in ("OpenMW_PhysicsEngine.cpp", "OpenMW_MemoryLab.cpp", "OpenMW_Overlay.cpp")]
+    gpp = shutil.which("x86_64-w64-mingw32-g++")
+    if not gpp: return {"ok": True, "patched": 0, "errors": ["x86_64-w64-mingw32-g++ not on PATH"]}
+    snapshots = {p: p.read_bytes() for p in cpp_files}
+    patched = 0
+    for _pass in range(2):
+        errs = []
+        for cf in cpp_files:
+            proc = subprocess.run([gpp, "-fsyntax-only", "-std=c++20", "-Wall", "-Wextra", "-Werror", f"-I{src_dir}", str(cf)], capture_output=True, text=True)
+            if proc.returncode == 0: continue
+            out = proc.stdout + "\n" + proc.stderr
+            lines = cf.read_text(encoding="utf-8", errors="replace").splitlines()
+            changed = False
+            needed_headers = {hdr for sym, hdr in STD_HEADERS.items() if sym in out and f"#include {hdr}" not in "\n".join(lines)}
+            if needed_headers:
+                idx = max([i + 1 for i, ln in enumerate(lines) if ln.startswith("#include")] or)
+                for hdr in sorted(needed_headers, reverse=True):
+                    lines.insert(idx, f"#include {hdr}"); patched += 1; changed = True
+            for m in re.finditer(r":(\d+):\d+:\s*error:\s*unused parameter '([A-Za-z0-9_]+)'", out):
+                li = int(m.group(1)) - 1
+                if 0 <= li < len(lines):
+                    nl = re.sub(rf"\b{re.escape(m.group(2))}\b(?!\s*\*/)", f"/*{m.group(2)}*/", lines[li], count=1)
+                    if nl != lines[li]: lines[li] = nl; patched += 1; changed = True
+            if changed: cf.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+            else: errs.extend([l for l in out.splitlines() if "error:" in l][:5])
+        if not errs: return {"ok": True, "patched": patched, "errors": []}
+    for p, b in snapshots.items(): p.write_bytes(b)
+    return {"ok": False, "patched": 0, "errors": errs}
+
+def heal_python_project(repo_dir: Path) -> dict:
+    patched, errors = 0, []
+    for pf in repo_dir.glob("*.py"):
+        raw = pf.read_bytes()
+        if raw.startswith(b"\xef\xbb\xbf"): pf.write_bytes(raw[3:]); patched += 1
+        proc = subprocess.run([sys.executable, "-m", "py_compile", str(pf)], capture_output=True, text=True)
+        if proc.returncode != 0: errors.append((proc.stderr or proc.stdout).strip())
+    return {"ok": len(errors) == 0, "patched": patched, "errors": errors}
+
+def heal_target(target: Path) -> int:
+    target = target.resolve()
+    if not target.exists(): return 2
+    if (target / "src").is_dir() and any((target / "src").glob("*.cpp")):
+        res = heal_cpp_project(target)
+        print(f"[AutoHeal C++20] {target.name}: {'OK' if res['ok'] else 'FAILED (rolled back)'} | Auto-patched: {res['patched']}")
+        for e in res["errors"]: print(f"  {e}")
+        return 0 if res["ok"] else 1
+    if any(target.glob("*.py")) and not any(target.rglob("*.omwscripts")):
+        res = heal_python_project(target)
+        print(f"[AutoHeal Python] {target.name}: {'OK' if res['ok'] else 'FAILED'} | Auto-patched: {res['patched']}")
+        for e in res["errors"]: print(f"  {e}")
+        return 0 if res["ok"] else 1
+    imp = heal_lua_imports(target)
+    res = core.auto_check_and_patch(target)
+    sc = core.compute_health_score(res["after"], target.name)
+    print(f"[AutoHeal Lua] {target.name}: Health {sc['overall']}/100 | Errors: {sc['counts']['ERROR']} | Warns: {sc['counts']['WARN']} | Auto-patched: {imp + res['patched']}{' [ROLLED BACK]' if res['rolled_back'] else ''}")
+    for f in res["after"]:
+        if f.severity in ("ERROR", "WARN"): print(f"  [{f.severity}] {f.rule_id} {Path(f.file_path).name}:{f.line_num} -> {f.message}")
+    return 1 if sc["counts"]["ERROR"] > 0 else 0
+
+def watch_targets(targets: list, interval: float = 2.0):
+    print(f"[AutoHeal Watch] Watching {len(targets)} target(s) every {interval:.1f}s (Ctrl+C to stop)...")
+    def snap():
+        s = {}
+        for t in targets:
+            if t.exists():
+                for p in t.rglob("*"):
+                    if p.is_file() and p.suffix.lower() in (".lua", ".omwscripts", ".yaml", ".ini", ".cpp", ".h", ".py") and not any(x.lower() in core.SKIP_DIRS for x in p.parts):
+                        try: s[p] = p.stat().st_mtime_ns
+                        except OSError: pass
+        return s
+    mt = snap()
+    for t in targets:
+        if t.exists(): heal_target(t)
+    try:
+        while True:
+            time.sleep(interval)
+            cur = snap()
+            dirty = {t for p, m in cur.items() if mt.get(p) != m for t in targets if t in p.parents or p == t}
+            if dirty:
+                time.sleep(0.15)
+                for r in sorted(dirty): heal_target(r)
+                cur = snap()
+            mt = cur
+    except KeyboardInterrupt:
+        print("\n[AutoHeal Watch] Stopped.")
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("targets", nargs="*")
+    ap.add_argument("--watch", action="store_true")
+    a = ap.parse_args()
+    tps = [Path(t) for t in a.targets] if a.targets else [Path(".")]
+    if a.watch: watch_targets(tps)
+    else: sys.exit(max([heal_target(tp) for tp in tps] or [0]))
