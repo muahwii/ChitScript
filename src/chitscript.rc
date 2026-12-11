@@ -3,8 +3,8 @@
 1 ICON "chitscript.ico"
 
 1 VERSIONINFO
-FILEVERSION     7,2,2,0
-PRODUCTVERSION  7,2,2,0
+FILEVERSION     7,3,0,0
+PRODUCTVERSION  7,3,0,0
 FILEFLAGSMASK   0x3fL
 FILEFLAGS       0x0L
 FILEOS          VOS__WINDOWS32
@@ -17,11 +17,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "muahwii"
             VALUE "FileDescription",  "ChitScript & ChitLang Pure C++20 OpenMW Studio"
-            VALUE "FileVersion",      "7.2.2.0"
+            VALUE "FileVersion",      "7.3.0.0"
             VALUE "InternalName",     "ChitScript"
             VALUE "OriginalFilename", "ChitScript.exe"
             VALUE "ProductName",      "ChitScript"
-            VALUE "ProductVersion",   "7.2.2.0"
+            VALUE "ProductVersion",   "7.3.0.0"
         END
     END
     BLOCK "VarFileInfo"
