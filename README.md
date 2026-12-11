@@ -33,3 +33,9 @@
 - **`Live OpenMW` shows disconnected:** Ensure `OpenMW_NativeLoader` (`version.dll` + `OpenMW_NativeBridge`) is installed and `openmw.exe` is actively running in-game.
 
 - **CS080 / CS081**: Orphaned `.lua` script file detection (`CS080`) and missing `l10n/<Domain>/en.yaml` key detection (`CS081`).
+
+## ChitLang Native C++20 Compiler (`chitlang.exe` -- Zero Python)
+Write expressive, indentation-based `.chit` gameplay scripts that compile ahead-of-time into nil-safe **OpenMW 0.51+ Lua** (`PLAYER` + `GLOBAL` + `.omwscripts` + `l10n`) and inline **C++20 `OpenMW_NativeLoader` `.dll` plugins**:
+- **8 Tree-Shaken Standard Library Modules:** `math`, `entity`, `combat`, `world`, `native`, `events`, `ui`, and `inventory`.
+- **Language Features:** Indentation blocks (`:`), OOP `class` metatables, persistent savegame `state`, list comprehensions, multi-file `include`, `raw_lua:` escape hatch, and inline `cpp_native` DLL compilation.
+- **CLI Commands:** `chit new <ModName>`, `chit check <file.chit>`, `chit audit <file.chit>`, `chit build <file.chit>`, `chit pack <file.chit>`, and `chit watch <file.chit>`.

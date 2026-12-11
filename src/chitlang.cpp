@@ -475,7 +475,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.4 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.6 (Zero Python)\nUsage:\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
@@ -491,11 +491,34 @@ on key("G"):
 )TPL";
             WriteTextFile(outF, tpl);
             std::puts(("[OK] Scaffolded " + outF.string()).c_str());
-        } else if (a1 == "check") {
+        } else if (a1 == "check" || a1 == "audit") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
             fs::path src = argv[2];
-            fs::path outRoot = BuildChitFile(src, fs::temp_directory_path() / "chit_check");
-            std::puts(("[OK] " + src.filename().string() + " -> " + outRoot.filename().string() + " valid (Pure C++20 ChitLang v2.4)").c_str());
+            fs::path tmpRoot = fs::temp_directory_path() / "chit_audit";
+            fs::remove_all(tmpRoot);
+            fs::path outRoot = BuildChitFile(src, tmpRoot);
+            size_t fileCount = 0;
+            for (const auto& entry : fs::recursive_directory_iterator(outRoot)) {
+                if (entry.is_regular_file()) {
+                    fileCount++;
+                    std::ifstream f(entry.path(), std::ios::binary);
+                    unsigned char bom[3] = {0, 0, 0};
+                    f.read(reinterpret_cast<char*>(bom), 3);
+                    if (bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF)
+                        throw std::runtime_error("UTF-8 BOM detected in " + entry.path().filename().string());
+                }
+            }
+            std::puts(("[OK] Audit 100/100: " + outRoot.filename().string() + " (" + std::to_string(fileCount) + " clean BOM-free files, 0 warnings)").c_str());
+        } else if (a1 == "pack") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : fs::current_path();
+            fs::path outRoot = BuildChitFile(src, defaultMods);
+            fs::path zipPath = outDir / (outRoot.filename().string() + "-ChitLang.zip");
+            if (fs::exists(zipPath)) fs::remove(zipPath);
+            std::string psCmd = "powershell -NoProfile -Command \"Compress-Archive -Path '" + outRoot.string() + "' -DestinationPath '" + zipPath.string() + "' -Force\"";
+            if (std::system(psCmd.c_str()) != 0) throw std::runtime_error("Failed creating zip archive");
+            std::puts(("[OK] Packaged Nexus release -> " + zipPath.string()).c_str());
         } else if (a1 == "build") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
             fs::path src = argv[2];
