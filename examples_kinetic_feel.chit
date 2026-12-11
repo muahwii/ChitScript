@@ -65,8 +65,10 @@ on key("V"):
         local _util = require('openmw.util')
         local _amb = require('openmw.ambient')
         local _victim = (_ray and _ray.hit and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and _ray.hitObject or nil
-        if not _victim then
-            local _bestDist = 520.0
+        local _bestDist = 520.0
+        if _victim then
+            _bestDist = (_victim.position - self.position):length()
+        else
             for _, _a in ipairs(nearby.actors) do
                 if _a:isValid() and _a.id ~= self.id and types.Actor.stats.dynamic.health(_a).current > 0 and in_front(_a, 35) then
                     local _d = (_a.position - self.position):length()
@@ -78,12 +80,24 @@ on key("V"):
             end
         end
         if _victim then
-            world.vfx('meshes/e/magic_hit_mysticism.nif', _victim.position + _util.vector3(0, 0, 65))
-            _amb.playSound('mysticism hit')
-            inventory.snatch_from(_victim)
-            ui.showMessage("TELEKINETIC SNATCH: Lifted loot from " .. tostring(_victim.recordId) .. "!")
-            native.rumble(0.45, 0.16)
-            native.banner("TELEKINETIC POCKET-SNATCH!", 1.6)
+            local _sneak = (types.NPC and types.NPC.stats and types.NPC.stats.skills and types.NPC.stats.skills.sneak(self).modified) or 35
+            local _crouchBonus = (self.controls and self.controls.sneak) and 25 or 0
+            local _distBonus = math.min(20, math.floor(_bestDist / 30))
+            local _chance = math.min(90, math.max(20, _sneak + _crouchBonus + _distBonus - 15))
+            local _roll = math.random(1, 100)
+            local _caught = (_roll > _chance)
+            core.sendGlobalEvent('_ChitTeleSnatch', { thief = self.object, target = _victim, caught = _caught })
+            if _caught then
+                _amb.playSound('destruction hit')
+                ui.showMessage("CAUGHT (" .. tostring(_roll) .. " > " .. tostring(_chance) .. "%)! " .. tostring(_victim.recordId) .. " turned HOSTILE!")
+                native.rumble(0.80, 0.25)
+                native.banner("DETECTED! TARGET TURNED HOSTILE!", 2.0)
+            else
+                _amb.playSound('mysticism hit')
+                ui.showMessage("TELE-SNATCH (" .. tostring(_roll) .. " <= " .. tostring(_chance) .. "%): Lifted item from " .. tostring(_victim.recordId) .. "!")
+                native.rumble(0.45, 0.16)
+                native.banner("TELEKINETIC POCKET-SNATCH!", 1.6)
+            end
         else
             ui.showMessage("Look toward an NPC or creature to Tele-Snatch!")
         end
