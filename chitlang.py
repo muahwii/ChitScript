@@ -222,7 +222,7 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod", base_dir: pathli
     mod_name, version = default_mod, "1.0.0"
     state_defaults, state_vars = {}, set()
     imported_mods, from_imports = [], []
-    helper_funcs, class_defs, cpp_funcs, player_handlers, global_handlers, timers, key_handlers = [], [], [], [], [], [], []
+    top_locals, helper_funcs, class_defs, cpp_funcs, player_handlers, global_handlers, timers, key_handlers = [], [], [], [], [], [], [], []
     state = {"uses_raycast": False, "uses_spawn": False, "uses_give": False, "uses_ambient": False, "uses_damage": False}
 
     items = _parse_indented_blocks(source.splitlines())
@@ -259,6 +259,12 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod", base_dir: pathli
             state_vars.add(m_st.group(1))
             state_defaults[m_st.group(1)] = _transpile_expr(m_st.group(2))
             i += 1; continue
+
+        m_top_asg = re.match(r'^([A-Za-z_]\w*)\s*=\s*(.+)$', s)
+        if m_top_asg and not s.endswith(":"):
+            top_locals.append(f"local {m_top_asg.group(1)} = {_transpile_expr(m_top_asg.group(2))}")
+            i += 1
+            continue
 
         if not s.endswith(":"):
             raise ChitLangError(f"Unexpected top-level statement: '{s}'")
@@ -360,6 +366,7 @@ def compile_chit(source: str, default_mod: str = "ChitLangMod", base_dir: pathli
             else:
                 p_lua += [f"function {cname}:{mname}({', '.join([a.strip() for a in margs.split(',') if a.strip() and a.strip() != 'self'])})"] + mbody + ["end"]
         p_lua.append("")
+    p_lua.extend(top_locals)
     for fn_name, fn_args, fn_body in helper_funcs:
         p_lua += [f"local function {fn_name}({fn_args})"] + fn_body + ["end", ""]
 
