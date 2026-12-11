@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Optional, Set
 
-APP_NAME, APP_VERSION = "ChitScript", "2.7.0"
+APP_NAME, APP_VERSION = "ChitScript", "2.7.1"
 BASE_DIR = (Path(sys.executable) if getattr(sys, "frozen", False) else Path(__file__)).parent
 IGNORE_FILE = BASE_DIR / "chitscript_ignore.txt"
 CONFIG_FILE = BASE_DIR / "chitscript_config.json"
@@ -274,7 +274,7 @@ def scan_all(mods_dir: Path, cfg_file: Optional[Path], active_only: bool = False
                 if dm and dm.group(1).lower() in l10n_keys:
                     valid_k = l10n_keys[dm.group(1).lower()]
                     for idx_l, raw_l in enumerate(ltxt.splitlines(), 1):
-                        for km in re.findall(r'\b(?:L|l10n)\s*\(\s*["\']([A-Za-z0-9_.-]+)["\']', raw_l):
+                        for km in re.findall(r'(?<!\.)\b(?:L|l10n)\s*\(\s*["\']([A-Za-z0-9_.-]+)["\']', raw_l):
                             if km not in valid_k:
                                 out.append(Finding("WARN", "CS081", mod, str(lf), idx_l, f"Localization key '{km}' missing from l10n/{dm.group(1)}/en.yaml.", f"Add '{km}: ...' to l10n/{dm.group(1)}/en.yaml."))
     return out
