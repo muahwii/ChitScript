@@ -60,20 +60,30 @@ on key("Period"):
     say "Frontal shockwave hit {len(enemies)} targets!"
 
 on key("V"):
-    raycast(750)
-    if ray.hit and ray.target:
-        raw_lua:
-            local _util = require('openmw.util')
-            local _amb = require('openmw.ambient')
-            if types.Actor.objectIsInstance(_ray.hitObject) then
-                core.vfx.spawn('meshes/e/magic_hit_mysticism.nif', _ray.hitObject.position + _util.vector3(0, 0, 65))
-                _amb.playSound('mysticism hit')
-                inventory.snatch_from(_ray.hitObject)
-                ui.showMessage("TELEKINETIC SNATCH: Lifted item from " .. tostring(_ray.hitObject.recordId) .. "!")
-            else
-                ui.showMessage("Aim at an NPC or creature to Tele-Snatch!")
+    raycast(850)
+    raw_lua:
+        local _util = require('openmw.util')
+        local _amb = require('openmw.ambient')
+        local _victim = (_ray and _ray.hit and _ray.hitObject and types.Actor.objectIsInstance(_ray.hitObject)) and _ray.hitObject or nil
+        if not _victim then
+            local _bestDist = 520.0
+            for _, _a in ipairs(nearby.actors) do
+                if _a:isValid() and _a.id ~= self.id and types.Actor.stats.dynamic.health(_a).current > 0 and in_front(_a, 35) then
+                    local _d = (_a.position - self.position):length()
+                    if _d < _bestDist then
+                        _bestDist = _d
+                        _victim = _a
+                    end
+                end
             end
-        native.rumble(0.40, 0.15)
-        native.banner("TELEKINETIC POCKET-SNATCH!", 1.6)
-    else:
-        say "No target in Tele-Snatch range"
+        end
+        if _victim then
+            core.vfx.spawn('meshes/e/magic_hit_mysticism.nif', _victim.position + _util.vector3(0, 0, 65))
+            _amb.playSound('mysticism hit')
+            inventory.snatch_from(_victim)
+            ui.showMessage("TELEKINETIC SNATCH: Lifted loot from " .. tostring(_victim.recordId) .. "!")
+            native.rumble(0.45, 0.16)
+            native.banner("TELEKINETIC POCKET-SNATCH!", 1.6)
+        else
+            ui.showMessage("Look toward an NPC or creature to Tele-Snatch!")
+        end
