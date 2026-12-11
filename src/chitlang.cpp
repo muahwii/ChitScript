@@ -575,11 +575,76 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v2.9 (Zero Python)\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v2.10 (Zero Python)\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
-        if (a1 == "new") {
+        if (a1 == "fmt") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            if (!fs::exists(src)) throw std::runtime_error("File not found: " + src.string());
+            std::ifstream in(src, std::ios::binary);
+            std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) raw.erase(0, 3);
+            std::istringstream iss(raw);
+            std::string line, formatted;
+            size_t tabsFixed = 0, trailingFixed = 0;
+            while (std::getline(iss, line)) {
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                size_t origLen = line.size();
+                while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) line.pop_back();
+                if (line.size() != origLen) trailingFixed++;
+                std::string lead;
+                size_t i = 0;
+                while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
+                    if (line[i] == '\t') { lead += "    "; tabsFixed++; }
+                    else lead += ' ';
+                    i++;
+                }
+                formatted += lead + line.substr(i) + "\n";
+            }
+            WriteTextFile(src, formatted);
+            std::puts(("[FMT] Formatted " + src.filename().string() + " (tabs->4sp: " + std::to_string(tabsFixed) + ", trailing trimmed: " + std::to_string(trailingFixed) + ")").c_str());
+        } else if (a1 == "lint") {
+            if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
+            fs::path src = argv[2];
+            if (!fs::exists(src)) throw std::runtime_error("File not found: " + src.string());
+            std::ifstream in(src, std::ios::binary);
+            std::string raw((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            std::istringstream iss(raw);
+            std::string line;
+            size_t lineNo = 0, warnings = 0;
+            bool hasMod = false;
+            static const std::unordered_set<std::string> validMods = {"math","entity","combat","world","native","events","ui","inventory"};
+            while (std::getline(iss, line)) {
+                lineNo++;
+                if (!line.empty() && line.back() == '\r') line.pop_back();
+                std::string t = Trim(line);
+                if (t.empty() || t[0] == '#' || t.rfind("//", 0) == 0) continue;
+                if (t.rfind("mod ", 0) == 0) hasMod = true;
+                if (t.rfind("import ", 0) == 0) {
+                    std::string rest = t.substr(7);
+                    std::istringstream ms(rest);
+                    std::string tok;
+                    while (std::getline(ms, tok, ',')) {
+                        std::string m = Trim(tok);
+                        if (!m.empty() && !validMods.count(m)) {
+                            std::puts(("[LINT WARN] Line " + std::to_string(lineNo) + ": Unknown stdlib module '" + m + "'").c_str());
+                            warnings++;
+                        }
+                    }
+                }
+                if (t.find('\t') != std::string::npos) {
+                    std::puts(("[LINT WARN] Line " + std::to_string(lineNo) + ": Hard tab indentation (run 'chit fmt')").c_str());
+                    warnings++;
+                }
+            }
+            if (!hasMod) { std::puts("[LINT WARN] Missing 'mod \"Name\" version \"x.y.z\"' header"); warnings++; }
+            fs::path tmpRoot = fs::temp_directory_path() / "chit_lint";
+            fs::remove_all(tmpRoot);
+            BuildChitFile(src, tmpRoot);
+            std::puts(("[LINT] " + src.filename().string() + " passed compiler check (" + std::to_string(warnings) + " style warnings)").c_str());
+        } else if (a1 == "new") {
             std::string name = (argc >= 3) ? argv[2] : "NewChitMod";
             fs::path outDir = (argc >= 4) ? fs::path(argv[3]) : fs::current_path();
             fs::path outF = outDir / (name + ".chit");

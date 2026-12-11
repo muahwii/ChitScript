@@ -332,6 +332,7 @@ def launch_app(def_mods: str, def_cfg: str):
     nb = ttk.Notebook(root); nb.pack(fill="both", expand=True, padx=10, pady=(0, 4))
     tab_audit, tab_mods, tab_diag = ttk.Frame(nb, padding=6), ttk.Frame(nb, padding=12), ttk.Frame(nb, padding=12)
     nb.add(tab_audit, text="  Audit & Editor  "); nb.add(tab_mods, text="  Mods & Load Order  "); nb.add(tab_diag, text="  Diagnostics & Config  ")
+    from chitlang_studio import setup_chitlang_studio_tab; setup_chitlang_studio_tab(nb, lambda: mods_var.get())
     flt = ttk.Frame(tab_audit); flt.pack(fill="x", pady=(0, 6))
     ttk.Checkbutton(flt, text="Active mods only", variable=active_only_var).pack(side="left", padx=(0, 10))
     for s, txt in (("ERROR", "Errors"), ("WARN", "Warnings"), ("INFO", "Info")):
