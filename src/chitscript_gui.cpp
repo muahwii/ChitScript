@@ -701,7 +701,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hNavCfg = CreateWindowExA(0, "BUTTON", "Load Order & Config", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3004, nullptr, nullptr);
             g_hNavLog = CreateWindowExA(0, "BUTTON", "Engine Logs", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3005, nullptr, nullptr);
             g_hHeroScan = CreateWindowExA(0, "BUTTON", "Scan now", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3010, nullptr, nullptr);
-            g_hHeroFix = CreateWindowExA(0, "BUTTON", "Scan && Auto-Fix", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3011, nullptr, nullptr);
+            g_hHeroFix = CreateWindowExA(0, "BUTTON", "Scan & Auto-Fix", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3011, nullptr, nullptr);
             g_hHeroSwitch = CreateWindowExA(0, "BUTTON", "Switch Modlist...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3012, nullptr, nullptr);
             g_hHeroDeep = CreateWindowExA(0, "BUTTON", "Deep Full Re-Scan", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3013, nullptr, nullptr);
             g_hBotAction = CreateWindowExA(0, "BUTTON", "Open Report", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3014, nullptr, nullptr);
