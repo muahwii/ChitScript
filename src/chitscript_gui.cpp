@@ -620,7 +620,7 @@ static void ParseScanSummaryForUser(const std::string& out, bool wasFix) {
     int total = ex("Scanned ") + ex("auto-skipped "); int plg = ex("& "), boms = ex("BOMs: "), cas = ex("Casing: "), dead = ex("Dead .omwscripts: "), reqs = ex("Missing require(): "), mst = ex("Master issues: "), mcfg = ex("Missing content=: ");
     g_issueBadge = dead + reqs + mst + mcfg;
     if (wasFix) { g_scanHeadline = "Auto-Fix finished with backups saved"; g_scanDetail = "Cleaned " + std::to_string(boms + cas) + " script formatting issues and commented out broken entries (.bak backups saved)."; }
-    else if (g_issueBadge == 0) { g_scanHeadline = "Your modlist looks great!"; g_scanDetail = "Checked " + std::to_string(total) + " scripts & " + std::to_string(plg) + " plugins — 0 broken .omwscripts, 0 missing masters, 0 missing plugins."; }
+    else if (g_issueBadge == 0) { g_scanHeadline = "Your modlist looks great!"; g_scanDetail = "Checked " + std::to_string(total) + " scripts & " + std::to_string(plg) + " plugins - 0 broken .omwscripts, 0 missing masters, 0 missing plugins."; }
     else { g_scanHeadline = "Found " + std::to_string(g_issueBadge) + " items to review"; g_scanDetail = "Checked " + std::to_string(total) + " scripts & " + std::to_string(plg) + " plugins: " + std::to_string(dead) + " broken .omwscripts, " + std::to_string(reqs) + " missing Lua modules, " + std::to_string(mst + mcfg) + " load-order issues."; }
 }
 
