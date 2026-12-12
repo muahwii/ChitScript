@@ -590,7 +590,7 @@ static void DrawModernControl(const DRAWITEMSTRUCT* dis) {
     HFONT fnt = ((isAct || id == 3010 || id == 3014) && g_hBoldFont) ? g_hBoldFont : g_hUiFont;
     HGDIOBJ of = fnt ? SelectObject(memDC, fnt) : nullptr;
     if (isNav) {
-        RECT tr{ 16, 0, w - 40, h }; DrawTextA(memDC, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        RECT tr{ 16, 0, w - 40, h }; DrawTextA(memDC, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         if (badge > 0) {
             if (g_hBadgeFont) SelectObject(memDC, g_hBadgeFont);
             SetTextColor(memDC, RGB(255, 255, 255));
@@ -659,7 +659,7 @@ static void LayoutControls(int w, int h) {
     if (g_hNavCfg)    MoveWindow(g_hNavCfg,    12, 156, sideW - 24, 38, TRUE);
     if (g_hNavLog)    MoveWindow(g_hNavLog,    12, 200, sideW - 24, 38, TRUE);
     if (g_hHeroSwitch) MoveWindow(g_hHeroSwitch, 24, h - 54, sideW - 48, 32, TRUE);
-    int midX = sideW + (w - sideW) / 2, heroY = (h - 76) / 2 + 28;
+    int midX = sideW + (w - sideW) / 2, heroY = (h - 76) / 2 + 44;
     if (g_hHeroScan) MoveWindow(g_hHeroScan, midX - 155, heroY, 146, 38, TRUE);
     if (g_hHeroFix)  MoveWindow(g_hHeroFix,  midX + 9,   heroY, 146, 38, TRUE);
     if (g_hHeroDeep) MoveWindow(g_hHeroDeep, midX - 80,  heroY + 48, 160, 28, TRUE);
@@ -765,7 +765,7 @@ RECT ir{ midX - 46, midY - 152, midX + 46, midY - 60 }; DrawTextA(hdc, "CS", -1,
 SetTextColor(hdc, RGB(248, 250, 252));
 RECT tr{ sideW + 24, midY - 46, cr.right - 24, midY - 10 }; DrawTextA(hdc, "Run your modlist health check", -1, &tr, DT_CENTER | DT_SINGLELINE);
 SetTextColor(hdc, RGB(148, 163, 184)); SelectObject(hdc, g_hHeroSubFont);
-RECT sr{ sideW + 40, midY - 6, cr.right - 40, midY + 22 }; DrawTextA(hdc, "Scan your OpenMW scripts, .omwscripts, and plugin load order in 0.2 seconds.\nDon't worry, no files will be modified without asking you first.", -1, &sr, DT_CENTER);
+RECT sr{ sideW + 40, midY - 6, cr.right - 40, midY + 38 }; DrawTextA(hdc, "Scan your OpenMW scripts, .omwscripts, and plugin load order in 0.2 seconds.\nDon't worry, no files will be modified without asking you first.", -1, &sr, DT_CENTER);
 RECT br{ sideW, cr.bottom - 76, cr.right, cr.bottom }; HBRUSH bbr = CreateSolidBrush(RGB(27, 32, 44)); FillRect(hdc, &br, bbr); DeleteObject(bbr);
 SetTextColor(hdc, RGB(226, 232, 240)); SelectObject(hdc, g_hBoldFont);
 RECT bt{ sideW + 24, cr.bottom - 62, cr.right - 175, cr.bottom - 42 }; DrawTextA(hdc, "Latest Audit Status", -1, &bt, DT_LEFT | DT_SINGLELINE);
