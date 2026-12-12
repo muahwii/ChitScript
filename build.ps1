@@ -1,6 +1,6 @@
 param([switch]$Clean, [switch]$Package)
 $ErrorActionPreference = "Stop"
-$ver = "7.7.2"
+$ver = "7.7.3"
 if ($Clean) { Remove-Item dist -Recurse -Force -ErrorAction SilentlyContinue }
 New-Item -ItemType Directory -Force -Path dist | Out-Null
 
