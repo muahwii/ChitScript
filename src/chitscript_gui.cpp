@@ -569,7 +569,7 @@ static void DrawModernControl(const DRAWITEMSTRUCT* dis) {
     if (isNav) {
         RECT tr{ (id >= 3002 && id <= 3005) ? 28 : 16, 0, w - 40, h }; DrawTextA(memDC, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         if (badge > 0) { if (g_hBadgeFont) SelectObject(memDC, g_hBadgeFont); SetTextColor(memDC, RGB(255,255,255)); std::string bs = std::to_string(badge); RECT br{ w - 34, 0, w - 10, h }; DrawTextA(memDC, bs.c_str(), -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); }
-    } else DrawTextA(memDC, text, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    } else if (isWinBtn) { Gdiplus::Pen wPen(Gdiplus::Color(255, 203, 213, 225), 1.35f); float mx = w * 0.5f, my = h * 0.5f; if (id == 3020) g.DrawLine(&wPen, mx - 5.0f, my, mx + 5.0f, my); else if (id == 3021) g.DrawRectangle(&wPen, mx - 4.5f, my - 4.5f, 9.0f, 9.0f); else { g.DrawLine(&wPen, mx - 4.5f, my - 4.5f, mx + 4.5f, my + 4.5f); g.DrawLine(&wPen, mx + 4.5f, my - 4.5f, mx - 4.5f, my + 4.5f); } } else DrawTextA(memDC, text, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     if (of) { SelectObject(memDC, of); } BitBlt(hdc, rc.left, rc.top, w, h, memDC, 0, 0, SRCCOPY); SelectObject(memDC, oldBmp); DeleteObject(memBmp); DeleteDC(memDC);
 }
 static void SyncActiveProfileSelection() {
@@ -687,7 +687,7 @@ static void LayoutControls(int w, int h) {
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            BOOL dm = TRUE; DwmSetWindowAttribute(hWnd, 20, &dm, sizeof(dm)); int rPref = 2; DwmSetWindowAttribute(hWnd, 33, &rPref, sizeof(rPref)); g_hWinMin = CreateWindowExA(0, "BUTTON", "-", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3020, nullptr, nullptr); g_hWinMax = CreateWindowExA(0, "BUTTON", "[]", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3021, nullptr, nullptr); g_hWinClose = CreateWindowExA(0, "BUTTON", "X", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3022, nullptr, nullptr);
+            BOOL dm = TRUE; DwmSetWindowAttribute(hWnd, 20, &dm, sizeof(dm)); int rPref = 2; DwmSetWindowAttribute(hWnd, 33, &rPref, sizeof(rPref)); COLORREF bCol = RGB(20, 23, 32); DwmSetWindowAttribute(hWnd, 34, &bCol, sizeof(bCol)); g_hWinMin = CreateWindowExA(0, "BUTTON", "-", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3020, nullptr, nullptr); g_hWinMax = CreateWindowExA(0, "BUTTON", "[]", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3021, nullptr, nullptr); g_hWinClose = CreateWindowExA(0, "BUTTON", "X", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3022, nullptr, nullptr);
             g_hBgBrush = CreateSolidBrush(RGB(35, 40, 54)); g_hEditBrush = CreateSolidBrush(RGB(25, 29, 40));
             g_hUiFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
             g_hBoldFont = CreateFontA(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
