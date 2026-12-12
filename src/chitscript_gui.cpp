@@ -204,7 +204,7 @@ static void RunChitCommand(const std::string& subcmd, bool reloadAfter = false) 
     fs::path exe = ResolveChitExe();
     std::string fileArg = GetWinText(g_hPath);
     std::string cmd = "\"" + exe.string() + "\" " + subcmd;
-    if (subcmd != "doctor") cmd += " \"" + fileArg + "\"";
+    if (subcmd != "doctor") { cmd += " \"" + fileArg + "\""; } else { fs::path mDir = fs::exists(R"(C:\Modlists\NEMAS\mods)") ? fs::path(R"(C:\Modlists\NEMAS\mods)") : fs::path(R"(C:\OpenMW 0.51.0)"); fs::path cFile = fs::exists(R"(C:\Modlists\NEMAS\profiles\NEMAS\openmw.cfg)") ? fs::path(R"(C:\Modlists\NEMAS\profiles\NEMAS\openmw.cfg)") : fs::path(R"(C:\OpenMW 0.51.0\openmw.cfg)"); fs::path rOut = exe.parent_path() / "CHITSCRIPT_DOCTOR_REPORT.md"; cmd += " \"" + mDir.string() + "\" \"" + cFile.string() + "\" \"" + rOut.string() + "\""; if (GetAsyncKeyState(VK_SHIFT) & 0x8000) cmd += " --full"; }
     AppendLog("> " + cmd);
 
     SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };

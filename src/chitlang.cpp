@@ -1324,7 +1324,7 @@ static fs::path BuildChitFile(const fs::path& srcPath, const fs::path& modsDir) 
         dllSrc += "    return true;\n}\n";
         fs::path tmpCpp = fs::temp_directory_path() / (modName + "_Native.cpp");
         WriteTextFile(tmpCpp, dllSrc);
-        for (const auto& plgDir : { fs::path(R"(C:\OpenMW 0.51.0\OpenMW_Plugins)"), fs::path(R"(C:\Morrowind Remastered\mods\OpenMW\OpenMW\OpenMW_Plugins)") }) {
+        for (const auto& plgDir : { fs::path(R"(C:\OpenMW 0.51.0\OpenMW_Plugins)"), fs::path(R"(C:\Modlists\NEMAS\mods\OpenMW\OpenMW\OpenMW_Plugins)") }) {
             if (fs::exists(plgDir)) {
                 fs::path outDll = plgDir / (modName + "_Native.dll");
                 std::string cmd = "x86_64-w64-mingw32-g++ -O3 -s -std=c++20 -static-libgcc -static-libstdc++ -shared \"" + tmpCpp.string() + "\" -o \"" + outDll.string() + "\"";
@@ -2049,7 +2049,7 @@ int main(int argc, char** argv) {
             std::puts("ChitLang Native C++20 Compiler v7.9.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
-        fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
+        fs::path defaultMods = R"(C:\Modlists\NEMAS\mods)";
         if (a1 == "fmt") {
             if (argc < 3) throw std::runtime_error("Missing <file.chit> argument");
             fs::path src = argv[2];
@@ -2412,7 +2412,7 @@ on key("G"):
                     std::puts(("[OK] Built " + t.filename().string() + " -> " + outRoot.string()).c_str());
                 }
             }
-            fs::path cfg(R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)");
+            fs::path cfg(R"(C:\Modlists\NEMAS\profiles\NEMAS\openmw.cfg)");
             bool forceFull = false; fs::path rep; for (int ai = 4; ai < argc; ++ai) { std::string arg = argv[ai]; if (arg == "--full") forceFull = true; else rep = fs::path(arg); } RunChitDoctor(mods, cfg, rep, forceFull);
             std::puts("[DEV] Launching OpenMW 0.51.0 (DEv windowed profile)...");
             std::system("powershell -NoProfile -Command \"Start-Process 'C:\\OpenMW 0.51.0\\openmw.exe' -ArgumentList '--replace=config','--config=\\\"C:\\Morrowind Remastered\\profiles\\DEv\\\"' -WorkingDirectory 'C:\\OpenMW 0.51.0'\"");
@@ -2441,7 +2441,7 @@ on key("G"):
             std::puts(("[OK] Compiled " + src.filename().string() + " -> " + outRoot.string()).c_str());
         } else if (a1 == "doctor") {
             fs::path mods = defaultMods;
-            fs::path cfg = fs::path(R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)");
+            fs::path cfg = fs::path(R"(C:\Modlists\NEMAS\profiles\NEMAS\openmw.cfg)");
             if (argc >= 3) {
                 fs::path p2(argv[2]);
                 if (fs::is_regular_file(p2) && p2.extension() == ".cfg") {
