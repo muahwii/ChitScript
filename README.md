@@ -1,4 +1,4 @@
-![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
+
 
 # Chit Studio & ChitScript (v8.0.0) — Pure C++20 OpenMW Health Check, Scripting Language & CSSE Bridge
 
