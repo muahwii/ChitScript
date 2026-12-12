@@ -3,6 +3,9 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <shellapi.h>
+#include <thread>
+#include <atomic>
+#include <mutex>
 #include <commctrl.h>
 #include <commdlg.h>
 #include <richedit.h>
@@ -519,9 +522,13 @@ static void OpenFindDialog() {
     FindTextA(&g_fr);
 }
 
-static int g_navPage = 0, g_issueBadge = 0, g_csseBadge = 0;
+static int g_navPage = 0, g_issueBadge = 0, g_csseBadge = 0, g_scanState = 0;
+static float g_scanAngle = 0.0f, g_scanPct = 0.0f;
+static std::atomic<bool> g_scanRunning{false};
+static std::mutex g_scanMtx;
+static std::string g_scanResultRaw, g_scanHeadline = "All clear! No issues found.", g_scanDetail = "Your OpenMW scripts, .omwscripts, and plugin load order look healthy.";
 static HWND g_hNavHealth = nullptr, g_hNavEditor = nullptr, g_hNavLive = nullptr, g_hNavCfg = nullptr, g_hNavLog = nullptr;
-static HWND g_hHeroScan = nullptr, g_hHeroFix = nullptr, g_hHeroSwitch = nullptr, g_hHeroDeep = nullptr, g_hBotAction = nullptr;
+static HWND g_hHeroScan = nullptr, g_hHeroFix = nullptr, g_hHeroSwitch = nullptr, g_hHeroDeep = nullptr, g_hBotAction = nullptr, g_hResBack = nullptr;
 static HFONT g_hHeroTitleFont = nullptr, g_hHeroSubFont = nullptr, g_hBoldFont = nullptr, g_hBadgeFont = nullptr;
 static std::string g_lastHealthSummary = "Ready to scan your OpenMW scripts, .omwscripts, and plugin load order.";
 static size_t g_activeProfileIdx = 0;
@@ -530,79 +537,40 @@ static fs::path g_selModsDir, g_selCfgPath;
 static bool g_hasCustomSel = false;
 
 static void GdipFillRoundRect(Gdiplus::Graphics& g, float x, float y, float w, float h, float r, Gdiplus::Color fill, Gdiplus::Color stroke = Gdiplus::Color(0,0,0,0)) {
-    Gdiplus::GraphicsPath path;
-    float d = r * 2.0f;
-    if (d > h) d = h;
-    if (d > w) d = w;
-    path.AddArc(x, y, d, d, 180, 90);
-    path.AddArc(x + w - d, y, d, d, 270, 90);
-    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
-    path.AddArc(x, y + h - d, d, d, 90, 90);
-    path.CloseFigure();
-    Gdiplus::SolidBrush br(fill);
-    g.FillPath(&br, &path);
+    Gdiplus::GraphicsPath path; float d = std::min(r * 2.0f, std::min(h, w));
+    path.AddArc(x, y, d, d, 180, 90); path.AddArc(x + w - d, y, d, d, 270, 90);
+    path.AddArc(x + w - d, y + h - d, d, d, 0, 90); path.AddArc(x, y + h - d, d, d, 90, 90);
+    path.CloseFigure(); Gdiplus::SolidBrush br(fill); g.FillPath(&br, &path);
     if (stroke.GetA() > 0) { Gdiplus::Pen pen(stroke, 1.0f); g.DrawPath(&pen, &path); }
 }
 
 static void DrawModernControl(const DRAWITEMSTRUCT* dis) {
     if (!dis) return;
     HDC hdc = dis->hDC; RECT rc = dis->rcItem; int id = (int)dis->CtlID;
-    int w = rc.right - rc.left, h = rc.bottom - rc.top;
-    if (w <= 0 || h <= 0) return;
-    HDC memDC = CreateCompatibleDC(hdc);
-    HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h);
-    HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
-
-    char text[128]{}; GetWindowTextA(dis->hwndItem, text, sizeof(text));
-    std::string lbl(text);
-    bool pressed = (dis->itemState & ODS_SELECTED) != 0;
-    bool isNav = (id >= 3001 && id <= 3005);
-    bool isAct = (isNav && (id - 3001) == g_navPage);
+    int w = rc.right - rc.left, h = rc.bottom - rc.top; if (w <= 0 || h <= 0) return;
+    HDC memDC = CreateCompatibleDC(hdc); HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h); HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
+    char text[128]{}; GetWindowTextA(dis->hwndItem, text, sizeof(text)); std::string lbl(text);
+    bool pressed = (dis->itemState & ODS_SELECTED) != 0, isNav = (id >= 3001 && id <= 3005), isAct = (isNav && (id - 3001) == g_navPage);
     COLORREF pCol = isNav ? RGB(25, 29, 40) : ((id == 3012) ? RGB(33, 38, 52) : ((id == 3014) ? RGB(27, 32, 44) : RGB(35, 40, 54)));
     HBRUSH fb = CreateSolidBrush(pCol); RECT zrc{0, 0, w, h}; FillRect(memDC, &zrc, fb); DeleteObject(fb);
-
-    Gdiplus::Graphics g(memDC);
-    g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    Gdiplus::Color bg(255, 43, 50, 69), bd(255, 58, 67, 92);
-    COLORREF fg = RGB(226, 232, 240);
-    float rad = 8.0f;
-    if (isNav) {
-        bg = isAct ? Gdiplus::Color(255, 43, 50, 69) : (pressed ? Gdiplus::Color(255, 34, 39, 54) : Gdiplus::Color(255, 25, 29, 40));
-        bd = Gdiplus::Color(0, 0, 0, 0);
-        fg = isAct ? RGB(255, 255, 255) : RGB(160, 174, 192);
-    } else if (id == 3010 || id == 3014 || lbl.find("Build") != std::string::npos) {
-        bg = pressed ? Gdiplus::Color(255, 29, 78, 216) : Gdiplus::Color(255, 37, 99, 235);
-        bd = Gdiplus::Color(0, 0, 0, 0); fg = RGB(255, 255, 255); rad = (float)h * 0.5f;
-    } else if (id == 3011 || id == 3012 || lbl.find("AutoFix") != std::string::npos) {
-        bg = pressed ? Gdiplus::Color(255, 21, 128, 61) : Gdiplus::Color(255, 22, 163, 74);
-        bd = Gdiplus::Color(0, 0, 0, 0); fg = RGB(255, 255, 255); rad = (float)h * 0.5f;
-    } else if (pressed) {
-        bg = Gdiplus::Color(255, 55, 65, 81);
-    }
+    Gdiplus::Graphics g(memDC); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    Gdiplus::Color bg(255, 43, 50, 69), bd(255, 58, 67, 92); COLORREF fg = RGB(226, 232, 240); float rad = 8.0f;
+    if (isNav) { bg = isAct ? Gdiplus::Color(255, 43, 50, 69) : (pressed ? Gdiplus::Color(255, 34, 39, 54) : Gdiplus::Color(255, 25, 29, 40)); bd = Gdiplus::Color(0,0,0,0); fg = isAct ? RGB(255,255,255) : RGB(160,174,192); }
+    else if (id == 3010 || id == 3014 || lbl.find("Build") != std::string::npos) { bg = pressed ? Gdiplus::Color(255, 29, 78, 216) : Gdiplus::Color(255, 37, 99, 235); bd = Gdiplus::Color(0,0,0,0); fg = RGB(255,255,255); rad = (float)h * 0.5f; }
+    else if (id == 3011 || id == 3012 || lbl.find("AutoFix") != std::string::npos) { bg = pressed ? Gdiplus::Color(255, 21, 128, 61) : Gdiplus::Color(255, 22, 163, 74); bd = Gdiplus::Color(0,0,0,0); fg = RGB(255,255,255); rad = (float)h * 0.5f; }
+    else if (id == 3013 || id == 3015) { bg = pressed ? Gdiplus::Color(255, 55, 65, 81) : Gdiplus::Color(255, 43, 50, 69); rad = (float)h * 0.5f; }
+    else if (pressed) bg = Gdiplus::Color(255, 55, 65, 81);
     GdipFillRoundRect(g, 0.5f, 0.5f, (float)w - 1.5f, (float)h - 1.5f, rad, bg, bd);
-
     int badge = (id == 3001) ? g_issueBadge : ((id == 3003) ? g_csseBadge : 0);
-    if (isNav && badge > 0) {
-        GdipFillRoundRect(g, (float)w - 34.0f, ((float)h - 20.0f) * 0.5f, 24.0f, 20.0f, 10.0f, Gdiplus::Color(255, 37, 99, 235));
-    }
-
+    if (isNav && badge > 0) GdipFillRoundRect(g, (float)w - 34.0f, ((float)h - 20.0f) * 0.5f, 24.0f, 20.0f, 10.0f, Gdiplus::Color(255, 37, 99, 235));
     SetBkMode(memDC, TRANSPARENT); SetTextColor(memDC, fg);
     HFONT fnt = ((isAct || id == 3010 || id == 3014) && g_hBoldFont) ? g_hBoldFont : g_hUiFont;
     HGDIOBJ of = fnt ? SelectObject(memDC, fnt) : nullptr;
     if (isNav) {
         RECT tr{ 16, 0, w - 40, h }; DrawTextA(memDC, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        if (badge > 0) {
-            if (g_hBadgeFont) SelectObject(memDC, g_hBadgeFont);
-            SetTextColor(memDC, RGB(255, 255, 255));
-            std::string bs = std::to_string(badge);
-            RECT br{ w - 34, 0, w - 10, h }; DrawTextA(memDC, bs.c_str(), -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        }
-    } else {
-        DrawTextA(memDC, text, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    }
-    if (of) SelectObject(memDC, of);
-    BitBlt(hdc, rc.left, rc.top, w, h, memDC, 0, 0, SRCCOPY);
-    SelectObject(memDC, oldBmp); DeleteObject(memBmp); DeleteDC(memDC);
+        if (badge > 0) { if (g_hBadgeFont) SelectObject(memDC, g_hBadgeFont); SetTextColor(memDC, RGB(255,255,255)); std::string bs = std::to_string(badge); RECT br{ w - 34, 0, w - 10, h }; DrawTextA(memDC, bs.c_str(), -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); }
+    } else DrawTextA(memDC, text, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if (of) { SelectObject(memDC, of); } BitBlt(hdc, rc.left, rc.top, w, h, memDC, 0, 0, SRCCOPY); SelectObject(memDC, oldBmp); DeleteObject(memBmp); DeleteDC(memDC);
 }
 static void SyncActiveProfileSelection() {
     if (g_hasCustomSel && !g_selCfgPath.empty()) return;
@@ -613,44 +581,65 @@ static void SyncActiveProfileSelection() {
     } else { g_selModsDir = R"(C:\OpenMW 0.51.0)"; g_selCfgPath = R"(C:\OpenMW 0.51.0\openmw.cfg)"; }
 }
 
+static void SyncHealthButtonsVisibility() {
+    bool isHero = (g_navPage == 0);
+    if (g_hHeroScan) ShowWindow(g_hHeroScan, (isHero && g_scanState == 0) ? SW_SHOW : SW_HIDE);
+    if (g_hHeroDeep) ShowWindow(g_hHeroDeep, (isHero && g_scanState == 0) ? SW_SHOW : SW_HIDE);
+    if (g_hHeroFix)  ShowWindow(g_hHeroFix,  (isHero && (g_scanState == 0 || g_scanState == 2)) ? SW_SHOW : SW_HIDE);
+    if (g_hResBack)  ShowWindow(g_hResBack,  (isHero && g_scanState == 2) ? SW_SHOW : SW_HIDE);
+    if (g_hBotAction) ShowWindow(g_hBotAction, isHero ? SW_SHOW : SW_HIDE);
+}
+
 static void SwitchNavPage(HWND hWnd, int page) {
     g_navPage = page;
-    for (HWND c : { g_hHeroScan, g_hHeroFix, g_hHeroDeep, g_hBotAction }) if (c) ShowWindow(c, page == 0 ? SW_SHOW : SW_HIDE);
+    SyncHealthButtonsVisibility();
     for (HWND c : { g_hPath, g_hBtnNew, g_hBtnOpen, g_hBtnSave, g_hCode, g_hLog, g_hBtnFmt, g_hBtnLint, g_hBtnAudit, g_hBtnEmit, g_hBtnPack, g_hBtnAutofix, g_hBtnBuild, g_hBtnDev }) if (c) ShowWindow(c, page == 1 ? SW_SHOW : SW_HIDE);
     for (HWND c : { g_hLive, g_hLuaInj, g_hBtnInj, g_hBtnReload, g_hPlgList, g_hBtnToggle, g_hBtnPing, g_hConIn, g_hBtnCon }) if (c) ShowWindow(c, page == 2 ? SW_SHOW : SW_HIDE);
     if (g_hCfg) ShowWindow(g_hCfg, page == 3 ? SW_SHOW : SW_HIDE);
     if (g_hOmwLog) ShowWindow(g_hOmwLog, page == 4 ? SW_SHOW : SW_HIDE);
     if (page == 2) { RefreshCssePluginList(); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); }
-    if (page == 3) { if (!g_selCfgPath.empty() && fs::exists(g_selCfgPath)) { std::ifstream cf(g_selCfgPath, std::ios::binary); std::string txt((std::istreambuf_iterator<char>(cf)), std::istreambuf_iterator<char>()); SetWindowTextA(g_hCfg, ("[OPENMW.CFG] " + g_selCfgPath.string() + "\r\n========================================\r\n" + txt).c_str()); } else SetWindowTextA(g_hCfg, ReadOpenMWCfgSummary().c_str()); }
+    if (page == 3) {
+        if (!g_selCfgPath.empty() && fs::exists(g_selCfgPath)) {
+            std::ifstream cf(g_selCfgPath, std::ios::binary);
+            std::string txt((std::istreambuf_iterator<char>(cf)), std::istreambuf_iterator<char>());
+            SetWindowTextA(g_hCfg, ("[OPENMW.CFG] " + g_selCfgPath.string() + "\r\n========================================\r\n" + txt).c_str());
+        } else SetWindowTextA(g_hCfg, ReadOpenMWCfgSummary().c_str());
+    }
     if (page == 4) SetWindowTextA(g_hOmwLog, ReadOpenMWLogErrors().c_str());
     for (HWND nb : { g_hNavHealth, g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (nb) InvalidateRect(nb, nullptr, TRUE);
     InvalidateRect(hWnd, nullptr, TRUE);
 }
 
-static void ExecuteHeroScan(HWND hWnd, const std::string& flags) {
-    SyncActiveProfileSelection();
-    if (g_selCfgPath.empty() || !fs::exists(g_selCfgPath)) { MessageBoxA(hWnd, "Click 'Switch Modlist...' in the bottom-left sidebar to select openmw.cfg.", "ChitScript Health Check", MB_OK | MB_ICONWARNING); return; }
-    g_lastHealthSummary = "Scanning " + g_selCfgPath.parent_path().filename().string() + "...";
-    InvalidateRect(hWnd, nullptr, TRUE); UpdateWindow(hWnd);
-    std::string out = RunDoctorProcess(g_selModsDir, g_selCfgPath, flags);
+static void ParseScanSummaryForUser(const std::string& out, bool wasFix) {
     size_t sp = out.rfind("[DOCTOR] Scanned");
-    if (sp != std::string::npos) {
-        std::string line = out.substr(sp);
-        size_t nl = line.find_first_of("\r\n");
-        g_lastHealthSummary = (nl != std::string::npos) ? line.substr(0, nl) : line;
-        int deadCnt = 0, reqCnt = 0, mstCnt = 0;
-        size_t pD = g_lastHealthSummary.find("Dead .omwscripts: ");
-        if (pD != std::string::npos) deadCnt = std::atoi(g_lastHealthSummary.c_str() + pD + 18);
-        size_t pR = g_lastHealthSummary.find("Missing require(): ");
-        if (pR != std::string::npos) reqCnt = std::atoi(g_lastHealthSummary.c_str() + pR + 19);
-        size_t pM = g_lastHealthSummary.find("Master issues: ");
-        if (pM != std::string::npos) mstCnt = std::atoi(g_lastHealthSummary.c_str() + pM + 15);
-        g_issueBadge = deadCnt + reqCnt + mstCnt;
-    } else g_lastHealthSummary = "Scan complete. Click 'Open Report' to inspect full details.";
-    if (g_hNavHealth) InvalidateRect(g_hNavHealth, nullptr, TRUE);
-    InvalidateRect(hWnd, nullptr, TRUE);
+    if (sp == std::string::npos) { g_scanHeadline = wasFix ? "Auto-Fix complete!" : "Scan complete!"; g_scanDetail = "Click 'Open Report' below to inspect your full modlist audit."; return; }
+    std::string line = out.substr(sp); size_t nl = line.find_first_of("\r\n"); if (nl != std::string::npos) line = line.substr(0, nl);
+    g_lastHealthSummary = line;
+    auto ex = [&](const char* k) { size_t p = line.find(k); return (p != std::string::npos) ? std::atoi(line.c_str() + p + strlen(k)) : 0; };
+    int total = ex("Scanned ") + ex("auto-skipped "); int plg = ex("& "), boms = ex("BOMs: "), cas = ex("Casing: "), dead = ex("Dead .omwscripts: "), reqs = ex("Missing require(): "), mst = ex("Master issues: "), mcfg = ex("Missing content=: ");
+    g_issueBadge = dead + reqs + mst + mcfg;
+    if (wasFix) { g_scanHeadline = "Auto-Fix finished with backups saved"; g_scanDetail = "Cleaned " + std::to_string(boms + cas) + " script formatting issues and commented out broken entries (.bak backups saved)."; }
+    else if (g_issueBadge == 0) { g_scanHeadline = "Your modlist looks great!"; g_scanDetail = "Checked " + std::to_string(total) + " scripts & " + std::to_string(plg) + " plugins — 0 broken .omwscripts, 0 missing masters, 0 missing plugins."; }
+    else { g_scanHeadline = "Found " + std::to_string(g_issueBadge) + " items to review"; g_scanDetail = "Checked " + std::to_string(total) + " scripts & " + std::to_string(plg) + " plugins: " + std::to_string(dead) + " broken .omwscripts, " + std::to_string(reqs) + " missing Lua modules, " + std::to_string(mst + mcfg) + " load-order issues."; }
 }
 
+static void StartAnimatedScan(HWND hWnd, const std::string& flags) {
+    if (g_scanRunning.load()) return;
+    SyncActiveProfileSelection();
+    if (g_selCfgPath.empty() || !fs::exists(g_selCfgPath)) { MessageBoxA(hWnd, "Click 'Switch Modlist...' in the bottom-left sidebar to select openmw.cfg.", "ChitScript Health Check", MB_OK | MB_ICONWARNING); return; }
+    g_scanState = 1; g_scanPct = 4.0f; g_scanAngle = 0.0f; g_scanRunning.store(true);
+    SyncHealthButtonsVisibility(); InvalidateRect(hWnd, nullptr, TRUE); SetTimer(hWnd, 2, 16, nullptr);
+    fs::path mDir = g_selModsDir, cPath = g_selCfgPath;
+    std::thread([hWnd, mDir, cPath, flags]() {
+        ULONGLONG t0 = GetTickCount64();
+        std::string res = RunDoctorProcess(mDir, cPath, flags);
+        ULONGLONG el = GetTickCount64() - t0;
+        if (el < 950) Sleep((DWORD)(950 - el));
+        { std::lock_guard<std::mutex> lk(g_scanMtx); g_scanResultRaw = std::move(res); }
+        g_scanRunning.store(false);
+        PostMessageA(hWnd, WM_APP + 1, flags.find("--fix") != std::string::npos ? 1 : 0, 0);
+    }).detach();
+}
 static void LayoutControls(int w, int h) {
     int sideW = 228, cx = sideW + 16, cw = std::max(300, w - sideW - 32);
     if (g_hNavHealth) MoveWindow(g_hNavHealth, 12, 24, sideW - 24, 38, TRUE);
@@ -661,7 +650,8 @@ static void LayoutControls(int w, int h) {
     if (g_hHeroSwitch) MoveWindow(g_hHeroSwitch, 24, h - 54, sideW - 48, 32, TRUE);
     int midX = sideW + (w - sideW) / 2, heroY = (h - 76) / 2 + 44;
     if (g_hHeroScan) MoveWindow(g_hHeroScan, midX - 155, heroY, 146, 38, TRUE);
-    if (g_hHeroFix)  MoveWindow(g_hHeroFix,  midX + 9,   heroY, 146, 38, TRUE);
+    if (g_hHeroFix)  MoveWindow(g_hHeroFix,  (g_scanState == 2) ? (midX - 155) : (midX + 9), heroY, 146, 38, TRUE);
+    if (g_hResBack)  MoveWindow(g_hResBack,  midX + 9, heroY, 146, 38, TRUE);
     if (g_hHeroDeep) MoveWindow(g_hHeroDeep, midX - 80,  heroY + 48, 160, 28, TRUE);
     if (g_hBotAction) MoveWindow(g_hBotAction, w - 156, h - 54, 134, 34, TRUE);
     int top = 16, logH = 140, codeY = top + 34, codeH = std::max(120, h - codeY - logH - 52);
@@ -693,11 +683,10 @@ static void LayoutControls(int w, int h) {
     if (g_hCfg)    MoveWindow(g_hCfg,    cx, 16, cw, h - 32, TRUE);
     if (g_hOmwLog) MoveWindow(g_hOmwLog, cx, 16, cw, h - 32, TRUE);
 }
-
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            BOOL darkMode = TRUE; DwmSetWindowAttribute(hWnd, 20, &darkMode, sizeof(darkMode));
+            BOOL dm = TRUE; DwmSetWindowAttribute(hWnd, 20, &dm, sizeof(dm));
             g_hBgBrush = CreateSolidBrush(RGB(35, 40, 54)); g_hEditBrush = CreateSolidBrush(RGB(25, 29, 40));
             g_hUiFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
             g_hBoldFont = CreateFontA(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
@@ -706,89 +695,129 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hHeroSubFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
             g_hCodeFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
             g_detectedProfiles = EnumerateOpenMWProfiles(); SyncActiveProfileSelection();
-            g_hNavHealth = CreateWindowExA(0, "BUTTON", "Health Check", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3001, nullptr, nullptr);
-            g_hNavEditor = CreateWindowExA(0, "BUTTON", "Script Studio", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3002, nullptr, nullptr);
-            g_hNavLive = CreateWindowExA(0, "BUTTON", "Live OpenMW (CSSE)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3003, nullptr, nullptr);
-            g_hNavCfg = CreateWindowExA(0, "BUTTON", "Load Order & Config", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3004, nullptr, nullptr);
-            g_hNavLog = CreateWindowExA(0, "BUTTON", "Engine Logs", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3005, nullptr, nullptr);
-            g_hHeroScan = CreateWindowExA(0, "BUTTON", "Scan now", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3010, nullptr, nullptr);
-            g_hHeroFix = CreateWindowExA(0, "BUTTON", "Scan && Auto-Fix", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3011, nullptr, nullptr);
-            g_hHeroSwitch = CreateWindowExA(0, "BUTTON", "Switch Modlist...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3012, nullptr, nullptr);
-            g_hHeroDeep = CreateWindowExA(0, "BUTTON", "Deep Full Re-Scan", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3013, nullptr, nullptr);
-            g_hBotAction = CreateWindowExA(0, "BUTTON", "Open Report", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)3014, nullptr, nullptr);
-g_hPath = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
-g_hBtnNew = CreateWindowExA(0, "BUTTON", "New", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_NEW, nullptr, nullptr);
-g_hBtnOpen = CreateWindowExA(0, "BUTTON", "Open", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_OPEN, nullptr, nullptr);
-g_hBtnSave = CreateWindowExA(0, "BUTTON", "Save", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_SAVE, nullptr, nullptr);
-g_hCode = CreateWindowExA(WS_EX_CLIENTEDGE, RICHEDIT_CLASSA, "", WS_CHILD | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, 0, 0, 0, 0, hWnd, (HMENU)IDC_CODE_EDIT, nullptr, nullptr);
-SendMessageA(g_hCode, EM_SETBKGNDCOLOR, 0, (LPARAM)RGB(25, 29, 40)); SendMessageA(g_hCode, EM_SETEVENTMASK, 0, ENM_CHANGE);
-g_hLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_LOG_EDIT, nullptr, nullptr);
-g_hBtnFmt = CreateWindowExA(0, "BUTTON", "Format", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_FMT, nullptr, nullptr);
-g_hBtnLint = CreateWindowExA(0, "BUTTON", "Lint", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_LINT, nullptr, nullptr);
-g_hBtnAudit = CreateWindowExA(0, "BUTTON", "Audit 100/100", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUDIT, nullptr, nullptr);
-g_hBtnEmit = CreateWindowExA(0, "BUTTON", "Emit Lua", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_EMIT, nullptr, nullptr);
-g_hBtnPack = CreateWindowExA(0, "BUTTON", "Package ZIP", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
-g_hBtnAutofix = CreateWindowExA(0, "BUTTON", "Engine AutoFix", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUTOFIX, nullptr, nullptr);
-g_hBtnBuild = CreateWindowExA(0, "BUTTON", "Build & Install", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_BUILD, nullptr, nullptr);
-g_hBtnDev = CreateWindowExA(0, "BUTTON", "Dev Hot-Reload", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DEV, nullptr, nullptr);
-g_hCfg = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
-g_hOmwLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
-g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
-g_hLive = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_LIVE_EDIT, nullptr, nullptr);
-g_hPlgList = CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "", WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 0, 0, 0, 0, hWnd, (HMENU)IDC_PLG_LIST, nullptr, nullptr);
-g_hBtnToggle = CreateWindowExA(0, "BUTTON", "Enable / Disable Plugin", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_TOGGLE, nullptr, nullptr);
-g_hConIn = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "help", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_CON_INPUT, nullptr, nullptr);
-g_hBtnCon = CreateWindowExA(0, "BUTTON", "Run CSSE Command", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_CONSOLE, nullptr, nullptr);
-g_hLuaInj = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "ui.showMessage('ChitScript Live!')", WS_CHILD | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
-g_hBtnInj = CreateWindowExA(0, "BUTTON", "Inject Live Lua", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_INJECT, nullptr, nullptr);
-g_hBtnReload = CreateWindowExA(0, "BUTTON", "Hot-Reload Plugins", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_RELOAD, nullptr, nullptr);
-g_hBtnPing = CreateWindowExA(0, "BUTTON", "Ping CSSE Bridge", WS_CHILD | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PING, nullptr, nullptr);
-for (HWND ctl : { g_hPath, g_hLog, g_hLive, g_hPlgList, g_hConIn, g_hLuaInj, g_hCfg, g_hOmwLog }) SendMessageA(ctl, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
-if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
-SwitchNavPage(hWnd, 0); SetTimer(hWnd, 1, 500, nullptr); return 0;
-}
-case WM_PAINT: {
-PAINTSTRUCT ps{}; HDC hdc = BeginPaint(hWnd, &ps); RECT cr{}; GetClientRect(hWnd, &cr); int sideW = 228;
-RECT sideRc{ 0, 0, sideW, cr.bottom }; HBRUSH sb = CreateSolidBrush(RGB(25, 29, 40)); FillRect(hdc, &sideRc, sb); DeleteObject(sb);
-Gdiplus::Graphics g(hdc); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-GdipFillRoundRect(g, 12.0f, (float)cr.bottom - 108.0f, (float)sideW - 24.0f, 96.0f, 10.0f, Gdiplus::Color(255, 33, 38, 52), Gdiplus::Color(255, 48, 55, 74));
-SetBkMode(hdc, TRANSPARENT); SetTextColor(hdc, RGB(148, 163, 184)); SelectObject(hdc, g_hUiFont);
-RECT l1{ 24, cr.bottom - 98, sideW - 24, cr.bottom - 80 }; DrawTextA(hdc, "Active Modlist Profile", -1, &l1, DT_LEFT | DT_SINGLELINE);
-SetTextColor(hdc, RGB(241, 245, 249)); SelectObject(hdc, g_hBoldFont);
-std::string pn = g_hasCustomSel ? g_selCfgPath.parent_path().filename().string() : (!g_detectedProfiles.empty() ? g_detectedProfiles[g_activeProfileIdx].label : "No modlist detected");
-RECT l2{ 24, cr.bottom - 80, sideW - 24, cr.bottom - 60 }; DrawTextA(hdc, pn.c_str(), -1, &l2, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-if (g_navPage == 0) {
-int midX = sideW + (cr.right - sideW) / 2, midY = (cr.bottom - 76) / 2;
+            g_hNavHealth = CreateWindowExA(0, "BUTTON", "Health Check", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3001, nullptr, nullptr);
+            g_hNavEditor = CreateWindowExA(0, "BUTTON", "Script Studio", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3002, nullptr, nullptr);
+            g_hNavLive = CreateWindowExA(0, "BUTTON", "Live OpenMW (CSSE)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3003, nullptr, nullptr);
+            g_hNavCfg = CreateWindowExA(0, "BUTTON", "Load Order & Config", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3004, nullptr, nullptr);
+            g_hNavLog = CreateWindowExA(0, "BUTTON", "Engine Logs", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3005, nullptr, nullptr);
+            g_hHeroScan = CreateWindowExA(0, "BUTTON", "Scan now", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3010, nullptr, nullptr);
+            g_hHeroFix = CreateWindowExA(0, "BUTTON", "Scan && Auto-Fix", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3011, nullptr, nullptr);
+            g_hHeroSwitch = CreateWindowExA(0, "BUTTON", "Switch Modlist...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3012, nullptr, nullptr);
+            g_hHeroDeep = CreateWindowExA(0, "BUTTON", "Deep Full Re-Scan", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3013, nullptr, nullptr);
+            g_hBotAction = CreateWindowExA(0, "BUTTON", "Open Report", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3014, nullptr, nullptr);
+            g_hResBack = CreateWindowExA(0, "BUTTON", "Scan Again", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3015, nullptr, nullptr);
+            g_hPath = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
+            g_hBtnNew = CreateWindowExA(0, "BUTTON", "New", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_NEW, nullptr, nullptr);
+            g_hBtnOpen = CreateWindowExA(0, "BUTTON", "Open", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_OPEN, nullptr, nullptr);
+            g_hBtnSave = CreateWindowExA(0, "BUTTON", "Save", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_SAVE, nullptr, nullptr);
+            g_hCode = CreateWindowExA(WS_EX_CLIENTEDGE, RICHEDIT_CLASSA, "", WS_CHILD | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, 0,0,0,0, hWnd, (HMENU)IDC_CODE_EDIT, nullptr, nullptr);
+            SendMessageA(g_hCode, EM_SETBKGNDCOLOR, 0, (LPARAM)RGB(25, 29, 40)); SendMessageA(g_hCode, EM_SETEVENTMASK, 0, ENM_CHANGE);
+            g_hLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_LOG_EDIT, nullptr, nullptr);
+            g_hBtnFmt = CreateWindowExA(0, "BUTTON", "Format", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_FMT, nullptr, nullptr);
+            g_hBtnLint = CreateWindowExA(0, "BUTTON", "Lint", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_LINT, nullptr, nullptr);
+            g_hBtnAudit = CreateWindowExA(0, "BUTTON", "Audit 100/100", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_AUDIT, nullptr, nullptr);
+            g_hBtnEmit = CreateWindowExA(0, "BUTTON", "Emit Lua", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_EMIT, nullptr, nullptr);
+            g_hBtnPack = CreateWindowExA(0, "BUTTON", "Package ZIP", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
+            g_hBtnAutofix = CreateWindowExA(0, "BUTTON", "Engine AutoFix", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_AUTOFIX, nullptr, nullptr);
+            g_hBtnBuild = CreateWindowExA(0, "BUTTON", "Build & Install", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_BUILD, nullptr, nullptr);
+            g_hBtnDev = CreateWindowExA(0, "BUTTON", "Dev Hot-Reload", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_DEV, nullptr, nullptr);
+            g_hCfg = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
+            g_hOmwLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
+            g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
+            g_hLive = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_LIVE_EDIT, nullptr, nullptr);
+            g_hPlgList = CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "", WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 0,0,0,0, hWnd, (HMENU)IDC_PLG_LIST, nullptr, nullptr);
+            g_hBtnToggle = CreateWindowExA(0, "BUTTON", "Enable / Disable Plugin", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_TOGGLE, nullptr, nullptr);
+            g_hConIn = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "help", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_CON_INPUT, nullptr, nullptr);
+            g_hBtnCon = CreateWindowExA(0, "BUTTON", "Run CSSE Command", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_CONSOLE, nullptr, nullptr);
+            g_hLuaInj = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "ui.showMessage('ChitScript Live!')", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
+            g_hBtnInj = CreateWindowExA(0, "BUTTON", "Inject Live Lua", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_INJECT, nullptr, nullptr);
+            g_hBtnReload = CreateWindowExA(0, "BUTTON", "Hot-Reload Plugins", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_RELOAD, nullptr, nullptr);
+            g_hBtnPing = CreateWindowExA(0, "BUTTON", "Ping CSSE Bridge", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_PING, nullptr, nullptr);
+            for (HWND ctl : { g_hPath, g_hLog, g_hLive, g_hPlgList, g_hConIn, g_hLuaInj, g_hCfg, g_hOmwLog }) SendMessageA(ctl, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
+            if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
+            SwitchNavPage(hWnd, 0); SetTimer(hWnd, 1, 500, nullptr); return 0;
+        }
+        case WM_ERASEBKGND: return 1;
+        case WM_PAINT: {
+            PAINTSTRUCT ps{}; HDC hdc = BeginPaint(hWnd, &ps); RECT cr{}; GetClientRect(hWnd, &cr);
+            int w = cr.right, h = cr.bottom, sideW = 228;
+            if (w <= 0 || h <= 0) { EndPaint(hWnd, &ps); return 0; }
+            HDC memDC = CreateCompatibleDC(hdc); HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h); HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
+            HBRUSH mainBr = CreateSolidBrush(RGB(35, 40, 54)); FillRect(memDC, &cr, mainBr); DeleteObject(mainBr);
+            RECT sideRc{ 0, 0, sideW, h }; HBRUSH sb = CreateSolidBrush(RGB(25, 29, 40)); FillRect(memDC, &sideRc, sb); DeleteObject(sb);
+            Gdiplus::Graphics g(memDC); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            GdipFillRoundRect(g, 12.0f, (float)h - 108.0f, (float)sideW - 24.0f, 96.0f, 10.0f, Gdiplus::Color(255, 33, 38, 52), Gdiplus::Color(255, 48, 55, 74));
+            SetBkMode(memDC, TRANSPARENT); SetTextColor(memDC, RGB(148, 163, 184)); SelectObject(memDC, g_hUiFont);
+            RECT l1{ 24, h - 98, sideW - 24, h - 80 }; DrawTextA(memDC, "Active Modlist Profile", -1, &l1, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+            SetTextColor(memDC, RGB(241, 245, 249)); SelectObject(memDC, g_hBoldFont);
+            std::string pn = g_hasCustomSel ? g_selCfgPath.parent_path().filename().string() : (!g_detectedProfiles.empty() ? g_detectedProfiles[g_activeProfileIdx].label : "No modlist detected");
+            RECT l2{ 24, h - 80, sideW - 24, h - 60 }; DrawTextA(memDC, pn.c_str(), -1, &l2, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            if (g_navPage == 0) {
+int midX = sideW + (w - sideW) / 2, midY = (h - 76) / 2;
+if (g_scanState == 0) {
 GdipFillRoundRect(g, (float)midX - 46.0f, (float)midY - 152.0f, 92.0f, 92.0f, 46.0f, Gdiplus::Color(255, 43, 50, 69), Gdiplus::Color(255, 59, 130, 246));
-SetTextColor(hdc, RGB(96, 165, 250)); SelectObject(hdc, g_hHeroTitleFont);
-RECT ir{ midX - 46, midY - 152, midX + 46, midY - 60 }; DrawTextA(hdc, "CS", -1, &ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-SetTextColor(hdc, RGB(248, 250, 252));
-RECT tr{ sideW + 24, midY - 46, cr.right - 24, midY - 10 }; DrawTextA(hdc, "Run your modlist health check", -1, &tr, DT_CENTER | DT_SINGLELINE);
-SetTextColor(hdc, RGB(148, 163, 184)); SelectObject(hdc, g_hHeroSubFont);
-RECT sr{ sideW + 40, midY - 6, cr.right - 40, midY + 38 }; DrawTextA(hdc, "Scan your OpenMW scripts, .omwscripts, and plugin load order in 0.2 seconds.\nDon't worry, no files will be modified without asking you first.", -1, &sr, DT_CENTER);
-RECT br{ sideW, cr.bottom - 76, cr.right, cr.bottom }; HBRUSH bbr = CreateSolidBrush(RGB(27, 32, 44)); FillRect(hdc, &br, bbr); DeleteObject(bbr);
-SetTextColor(hdc, RGB(226, 232, 240)); SelectObject(hdc, g_hBoldFont);
-RECT bt{ sideW + 24, cr.bottom - 62, cr.right - 175, cr.bottom - 42 }; DrawTextA(hdc, "Latest Audit Status", -1, &bt, DT_LEFT | DT_SINGLELINE);
-SetTextColor(hdc, RGB(148, 163, 184)); SelectObject(hdc, g_hUiFont);
-RECT bs{ sideW + 24, cr.bottom - 40, cr.right - 175, cr.bottom - 16 }; DrawTextA(hdc, g_lastHealthSummary.c_str(), -1, &bs, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+SetTextColor(memDC, RGB(96, 165, 250)); SelectObject(memDC, g_hHeroTitleFont);
+RECT ir{ midX - 46, midY - 152, midX + 46, midY - 60 }; DrawTextA(memDC, "CS", -1, &ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+SetTextColor(memDC, RGB(248, 250, 252));
+RECT tr{ sideW + 24, midY - 46, w - 24, midY - 10 }; DrawTextA(memDC, "Run your modlist health check", -1, &tr, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+SetTextColor(memDC, RGB(148, 163, 184)); SelectObject(memDC, g_hHeroSubFont);
+RECT sr{ sideW + 40, midY - 6, w - 40, midY + 38 }; DrawTextA(memDC, "Scan your OpenMW scripts, .omwscripts, and plugin load order in 0.2 seconds.\nDon't worry, no files will be modified without asking you first.", -1, &sr, DT_CENTER | DT_NOPREFIX);
+} else if (g_scanState == 1) {
+float cx = (float)midX - 58.0f, cy = (float)midY - 136.0f, dia = 116.0f;
+Gdiplus::Pen trackPen(Gdiplus::Color(255, 45, 52, 72), 8.0f); g.DrawEllipse(&trackPen, cx, cy, dia, dia);
+Gdiplus::Pen spinPen(Gdiplus::Color(255, 59, 130, 246), 8.0f); spinPen.SetStartCap(Gdiplus::LineCapRound); spinPen.SetEndCap(Gdiplus::LineCapRound);
+g.DrawArc(&spinPen, cx, cy, dia, dia, g_scanAngle, 85.0f + g_scanPct * 2.4f);
+int pctInt = std::min(99, (int)g_scanPct); std::string pctStr = std::to_string(pctInt) + "%";
+SetTextColor(memDC, RGB(248, 250, 252)); SelectObject(memDC, g_hHeroTitleFont);
+RECT pr{ midX - 58, midY - 136, midX + 58, midY - 20 }; DrawTextA(memDC, pctStr.c_str(), -1, &pr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+const char* stT = (pctInt < 25) ? "Checking your OpenMW setup..." : ((pctInt < 55) ? "Scanning your mod folders..." : ((pctInt < 85) ? "Checking scripts & dependencies..." : "Verifying plugin load order..."));
+const char* stS = (pctInt < 25) ? "Reading openmw.cfg and locating your active mod directories." : ((pctInt < 55) ? "Looking across all installed mods for file conflicts and missing scripts." : ((pctInt < 85) ? "Making sure Lua require() links and .omwscripts files are valid." : "Checking that master files load before the mods that depend on them."));
+RECT tr{ sideW + 24, midY + 4, w - 24, midY + 40 }; DrawTextA(memDC, stT, -1, &tr, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+SetTextColor(memDC, RGB(148, 163, 184)); SelectObject(memDC, g_hHeroSubFont);
+RECT sr{ sideW + 40, midY + 46, w - 40, midY + 86 }; DrawTextA(memDC, stS, -1, &sr, DT_CENTER | DT_NOPREFIX);
+} else {
+Gdiplus::Color rcCol = (g_issueBadge == 0) ? Gdiplus::Color(255, 34, 197, 94) : Gdiplus::Color(255, 59, 130, 246);
+GdipFillRoundRect(g, (float)midX - 46.0f, (float)midY - 152.0f, 92.0f, 92.0f, 46.0f, Gdiplus::Color(255, 33, 42, 60), rcCol);
+SetTextColor(memDC, (g_issueBadge == 0) ? RGB(74, 222, 128) : RGB(96, 165, 250)); SelectObject(memDC, g_hHeroTitleFont);
+std::string bTxt = (g_issueBadge == 0) ? "OK" : std::to_string(g_issueBadge);
+RECT ir{ midX - 46, midY - 152, midX + 46, midY - 60 }; DrawTextA(memDC, bTxt.c_str(), -1, &ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+SetTextColor(memDC, RGB(248, 250, 252));
+RECT tr{ sideW + 24, midY - 46, w - 24, midY - 10 }; DrawTextA(memDC, g_scanHeadline.c_str(), -1, &tr, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+SetTextColor(memDC, RGB(148, 163, 184)); SelectObject(memDC, g_hHeroSubFont);
+RECT sr{ sideW + 40, midY - 6, w - 40, midY + 38 }; DrawTextA(memDC, g_scanDetail.c_str(), -1, &sr, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
 }
-EndPaint(hWnd, &ps); return 0;
+RECT br{ sideW, h - 76, w, h }; HBRUSH bbr = CreateSolidBrush(RGB(27, 32, 44)); FillRect(memDC, &br, bbr); DeleteObject(bbr);
+SetTextColor(memDC, RGB(226, 232, 240)); SelectObject(memDC, g_hBoldFont);
+RECT bt{ sideW + 24, h - 62, w - 175, h - 42 }; DrawTextA(memDC, "Latest Audit Status", -1, &bt, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+SetTextColor(memDC, RGB(148, 163, 184)); SelectObject(memDC, g_hUiFont);
+RECT bs{ sideW + 24, h - 40, w - 175, h - 16 }; DrawTextA(memDC, g_lastHealthSummary.c_str(), -1, &bs, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+}
+BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY); SelectObject(memDC, oldBmp); DeleteObject(memBmp); DeleteDC(memDC); EndPaint(hWnd, &ps); return 0;
 }
 case WM_DRAWITEM: DrawModernControl(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam)); return TRUE;
 case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORSTATIC: { HDC hdc = (HDC)wParam; SetTextColor(hdc, RGB(230, 237, 243)); SetBkColor(hdc, RGB(25, 29, 40)); return (LRESULT)g_hEditBrush; }
-case WM_TIMER: if (wParam == 1 && g_navPage == 2) SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); return 0;
+case WM_TIMER:
+if (wParam == 1 && g_navPage == 2) SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str());
+if (wParam == 2 && g_scanState == 1) { g_scanAngle += 11.0f; if (g_scanAngle >= 360.0f) g_scanAngle -= 360.0f; if (g_scanPct < 96.0f) g_scanPct += (96.0f - g_scanPct) * 0.065f; InvalidateRect(hWnd, nullptr, FALSE); }
+return 0;
+case WM_APP + 1: {
+KillTimer(hWnd, 2); std::string raw; { std::lock_guard<std::mutex> lk(g_scanMtx); raw = g_scanResultRaw; }
+ParseScanSummaryForUser(raw, wParam != 0); g_scanState = 2; RECT cr{}; GetClientRect(hWnd, &cr); LayoutControls(cr.right, cr.bottom); SyncHealthButtonsVisibility();
+if (g_hNavHealth) { InvalidateRect(g_hNavHealth, nullptr, TRUE); } InvalidateRect(hWnd, nullptr, TRUE); return 0;
+}
 case WM_SIZE: LayoutControls(LOWORD(lParam), HIWORD(lParam)); InvalidateRect(hWnd, nullptr, TRUE); return 0;
 case WM_COMMAND: {
 int id = LOWORD(wParam), code = HIWORD(wParam);
 if (id == IDC_CODE_EDIT && code == EN_CHANGE) { HighlightChitSyntax(); return 0; }
 if (id >= 3001 && id <= 3005) { SwitchNavPage(hWnd, id - 3001); return 0; }
-if (id == 3010) { ExecuteHeroScan(hWnd, ""); return 0; }
-if (id == 3011) { ExecuteHeroScan(hWnd, " --fix"); return 0; }
-if (id == 3013) { ExecuteHeroScan(hWnd, " --full"); return 0; }
-if (id == 3014) { fs::path rep = ResolveChitExe().parent_path() / "CHITSCRIPT_DOCTOR_REPORT.md"; if (fs::exists(rep)) ShellExecuteA(nullptr, "open", rep.string().c_str(), nullptr, nullptr, SW_SHOWNORMAL); else ExecuteHeroScan(hWnd, ""); return 0; }
+if (id == 3010) { StartAnimatedScan(hWnd, ""); return 0; }
+if (id == 3011) { StartAnimatedScan(hWnd, " --fix"); return 0; }
+if (id == 3013) { StartAnimatedScan(hWnd, " --full"); return 0; }
+if (id == 3015) { g_scanState = 0; RECT cr{}; GetClientRect(hWnd, &cr); LayoutControls(cr.right, cr.bottom); SyncHealthButtonsVisibility(); InvalidateRect(hWnd, nullptr, TRUE); return 0; }
+if (id == 3014) { fs::path rep = ResolveChitExe().parent_path() / "CHITSCRIPT_DOCTOR_REPORT.md"; if (fs::exists(rep)) ShellExecuteA(nullptr, "open", rep.string().c_str(), nullptr, nullptr, SW_SHOWNORMAL); else StartAnimatedScan(hWnd, ""); return 0; }
 if (id == 3012) {
 if (g_detectedProfiles.size() > 1 && !g_hasCustomSel) { g_activeProfileIdx = (g_activeProfileIdx + 1) % g_detectedProfiles.size(); SyncActiveProfileSelection(); InvalidateRect(hWnd, nullptr, TRUE); }
-else { char fb[MAX_PATH]{}; OPENFILENAMEA ofn{}; ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = hWnd; ofn.lpstrFilter = "openmw.cfg\0openmw.cfg\0All\0*.*\0"; ofn.lpstrFile = fb; ofn.nMaxFile = MAX_PATH; ofn.Flags = OFN_FILEMUSTEXIST; if (GetOpenFileNameA(&ofn)) { g_selCfgPath = fs::path(fb); fs::path m = g_selCfgPath.parent_path().parent_path().parent_path() / "mods"; g_selModsDir = fs::exists(m) ? m : g_selCfgPath.parent_path(); g_hasCustomSel = true; InvalidateRect(hWnd, nullptr, TRUE); } }
+else { char fb[MAX_PATH]{}; OPENFILENAMEA ofn{}; ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = hWnd; ofn.lpstrFilter = "openmw.cfg\0openmw.cfg\0All\0*.\0"; ofn.lpstrFile = fb; ofn.nMaxFile = MAX_PATH; ofn.Flags = OFN_FILEMUSTEXIST; if (GetOpenFileNameA(&ofn)) { g_selCfgPath = fs::path(fb); fs::path m = g_selCfgPath.parent_path().parent_path().parent_path() / "mods"; g_selModsDir = fs::exists(m) ? m : g_selCfgPath.parent_path(); g_hasCustomSel = true; InvalidateRect(hWnd, nullptr, TRUE); } }
 return 0;
 }
 if (id == IDC_BTN_SAVE) SaveEditorToFile();
@@ -806,14 +835,14 @@ else if (id == IDC_BTN_INJECT) { std::string snip = GetWinText(g_hLuaInj); if (!
 else if (id == IDC_BTN_BUILD) RunChitCommand("build");
 else if (id == IDC_BTN_DEV) RunChitCommand("dev");
 else if (id == IDC_BTN_OPEN || id == IDC_BTN_NEW) {
-char fileBuf[MAX_PATH]{}; OPENFILENAMEA ofn{}; ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = hWnd; ofn.lpstrFilter = "ChitLang Script (.chit)\0.chit\0All Files (.)\0*.*\0"; ofn.lpstrFile = fileBuf; ofn.nMaxFile = MAX_PATH; ofn.lpstrDefExt = "chit";
+char fileBuf[MAX_PATH]{}; OPENFILENAMEA ofn{}; ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = hWnd; ofn.lpstrFilter = "ChitLang Script (.chit)\0*.chit\0All Files (.)\0*.*\0"; ofn.lpstrFile = fileBuf; ofn.nMaxFile = MAX_PATH; ofn.lpstrDefExt = "chit";
 if (id == IDC_BTN_OPEN) { ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST; if (GetOpenFileNameA(&ofn)) LoadChitFileToEditor(fileBuf); }
 else { ofn.Flags = OFN_OVERWRITEPROMPT; if (GetSaveFileNameA(&ofn)) { fs::path np(fileBuf); std::string modN = np.stem().string(); std::ofstream f(np, std::ios::binary); f << "mod \"" + modN + "\" version \"1.0.0\"\nimport math, entity, combat, world, native, ui\n\non key(\"G\"):\n    say \"" + modN + " active!\"\n"; } }
 }
 return 0;
 }
 case WM_DESTROY:
-KillTimer(hWnd, 1);
+KillTimer(hWnd, 1); KillTimer(hWnd, 2);
 for (HGDIOBJ obj : { (HGDIOBJ)g_hBgBrush, (HGDIOBJ)g_hEditBrush, (HGDIOBJ)g_hUiFont, (HGDIOBJ)g_hBoldFont, (HGDIOBJ)g_hBadgeFont, (HGDIOBJ)g_hHeroTitleFont, (HGDIOBJ)g_hHeroSubFont, (HGDIOBJ)g_hCodeFont }) if (obj) DeleteObject(obj);
 PostQuitMessage(0); return 0;
 }
