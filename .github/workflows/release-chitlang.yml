@@ -21,7 +21,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           g++ -std=c++20 -O2 -Wall -Wextra -Werror -s -static src/chitlang.cpp -o dist/chitlang.exe
-          g++ -std=c++20 -O2 -Wall -Wextra -Werror -mwindows -s -static src/chitscript_gui.cpp -lcomctl32 -lcomdlg32 -lgdiplus -o dist/ChitScript.exe
+          g++ -std=c++20 -O2 -Wall -Wextra -Werror -mwindows -s -static src/chitscript_gui.cpp -lcomctl32 -lcomdlg32 -lgdiplus -luxtheme -o dist/ChitScript.exe
 
       - name: Smoke-test chitlang.exe
         shell: pwsh

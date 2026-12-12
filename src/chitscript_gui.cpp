@@ -3,6 +3,7 @@
 #include <objidl.h>
 #include <gdiplus.h>
 #include <shellapi.h>
+#include <uxtheme.h>
 #include <thread>
 #include <atomic>
 #include <mutex>
@@ -655,12 +656,12 @@ static void LayoutControls(int w, int h) {
     if (g_hResBack)  MoveWindow(g_hResBack,  midX + 9, heroY, 146, 38, TRUE);
     if (g_hHeroDeep) MoveWindow(g_hHeroDeep, midX - 80,  heroY + 48, 160, 28, TRUE);
     if (g_hBotAction) MoveWindow(g_hBotAction, w - 156, h - 54, 134, 34, TRUE);
-    int top = 16, logH = 140, codeY = top + 34, codeH = std::max(120, h - codeY - logH - 52);
-    if (g_hPath) MoveWindow(g_hPath, cx, top, cw - 246, 26, TRUE);
+    int top = 56, logH = 136, codeY = top + 40, codeH = std::max(120, h - codeY - logH - 56);
+    if (g_hPath) MoveWindow(g_hPath, cx + 8, top + 4, cw - 262, 22, TRUE);
     if (g_hBtnNew)  MoveWindow(g_hBtnNew,  cx + cw - 238, top, 74, 26, TRUE);
     if (g_hBtnOpen) MoveWindow(g_hBtnOpen, cx + cw - 160, top, 74, 26, TRUE);
     if (g_hBtnSave) MoveWindow(g_hBtnSave, cx + cw - 82,  top, 82, 26, TRUE);
-    if (g_hCode) MoveWindow(g_hCode, cx, codeY, cw, codeH, TRUE);
+    if (g_hCode) MoveWindow(g_hCode, cx + 6, codeY + 6, cw - 12, codeH - 12, TRUE);
     int btnY = codeY + codeH + 8;
     if (g_hBtnFmt)     MoveWindow(g_hBtnFmt,     cx,       btnY, 82, 28, TRUE);
     if (g_hBtnLint)    MoveWindow(g_hBtnLint,    cx + 88,  btnY, 76, 28, TRUE);
@@ -670,10 +671,10 @@ static void LayoutControls(int w, int h) {
     if (g_hBtnAutofix) MoveWindow(g_hBtnAutofix, cx + 448, btnY, 98, 28, TRUE);
     if (g_hBtnBuild)   MoveWindow(g_hBtnBuild,   cx + cw - 216, btnY, 102, 28, TRUE);
     if (g_hBtnDev)     MoveWindow(g_hBtnDev,     cx + cw - 108, btnY, 108, 28, TRUE);
-    if (g_hLog) MoveWindow(g_hLog, cx, btnY + 34, cw, h - (btnY + 46), TRUE);
+    if (g_hLog) MoveWindow(g_hLog, cx + 6, btnY + 40, cw - 12, h - (btnY + 58), TRUE);
     int mgrW = 260;
-    if (g_hLive)      MoveWindow(g_hLive,      cx, 16, cw - mgrW - 12, h - 148, TRUE);
-    if (g_hPlgList)   MoveWindow(g_hPlgList,   cx + cw - mgrW, 16, mgrW, h - 184, TRUE);
+    if (g_hLive)      MoveWindow(g_hLive,      cx + 6, 62, cw - mgrW - 24, h - 200, TRUE);
+    if (g_hPlgList)   MoveWindow(g_hPlgList,   cx + cw - mgrW + 6, 62, mgrW - 12, h - 236, TRUE);
     if (g_hBtnToggle) MoveWindow(g_hBtnToggle, cx + cw - mgrW, h - 162, mgrW, 28, TRUE);
     if (g_hConIn)     MoveWindow(g_hConIn,     cx, h - 124, cw - 170, 28, TRUE);
     if (g_hBtnCon)    MoveWindow(g_hBtnCon,    cx + cw - 162, h - 124, 162, 28, TRUE);
@@ -681,8 +682,8 @@ static void LayoutControls(int w, int h) {
     if (g_hBtnInj)    MoveWindow(g_hBtnInj,    cx + cw - 162, h - 90, 162, 28, TRUE);
     if (g_hBtnReload) MoveWindow(g_hBtnReload, cx, h - 52, 160, 28, TRUE);
     if (g_hBtnPing)   MoveWindow(g_hBtnPing,   cx + 168, h - 52, 160, 28, TRUE);
-    if (g_hCfg)    MoveWindow(g_hCfg,    cx, 16, cw, h - 32, TRUE);
-    if (g_hOmwLog) MoveWindow(g_hOmwLog, cx, 16, cw, h - 32, TRUE);
+    if (g_hCfg)    MoveWindow(g_hCfg,    cx + 6, 62, cw - 12, h - 84, TRUE);
+    if (g_hOmwLog) MoveWindow(g_hOmwLog, cx + 6, 62, cw - 12, h - 84, TRUE);
 }
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
@@ -707,13 +708,13 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hHeroDeep = CreateWindowExA(0, "BUTTON", "Deep Full Re-Scan", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3013, nullptr, nullptr);
             g_hBotAction = CreateWindowExA(0, "BUTTON", "Open Report", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3014, nullptr, nullptr);
             g_hResBack = CreateWindowExA(0, "BUTTON", "Scan Again", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3015, nullptr, nullptr);
-            g_hPath = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
+            g_hPath = CreateWindowExA(0, "EDIT", "", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
             g_hBtnNew = CreateWindowExA(0, "BUTTON", "New", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_NEW, nullptr, nullptr);
             g_hBtnOpen = CreateWindowExA(0, "BUTTON", "Open", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_OPEN, nullptr, nullptr);
             g_hBtnSave = CreateWindowExA(0, "BUTTON", "Save", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_SAVE, nullptr, nullptr);
-            g_hCode = CreateWindowExA(WS_EX_CLIENTEDGE, RICHEDIT_CLASSA, "", WS_CHILD | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, 0,0,0,0, hWnd, (HMENU)IDC_CODE_EDIT, nullptr, nullptr);
+            g_hCode = CreateWindowExA(0, RICHEDIT_CLASSA, "", WS_CHILD | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, 0,0,0,0, hWnd, (HMENU)IDC_CODE_EDIT, nullptr, nullptr);
             SendMessageA(g_hCode, EM_SETBKGNDCOLOR, 0, (LPARAM)RGB(25, 29, 40)); SendMessageA(g_hCode, EM_SETEVENTMASK, 0, ENM_CHANGE);
-            g_hLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_LOG_EDIT, nullptr, nullptr);
+            g_hLog = CreateWindowExA(0, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_LOG_EDIT, nullptr, nullptr);
             g_hBtnFmt = CreateWindowExA(0, "BUTTON", "Format", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_FMT, nullptr, nullptr);
             g_hBtnLint = CreateWindowExA(0, "BUTTON", "Lint", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_LINT, nullptr, nullptr);
             g_hBtnAudit = CreateWindowExA(0, "BUTTON", "Audit 100/100", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_AUDIT, nullptr, nullptr);
@@ -722,19 +723,19 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hBtnAutofix = CreateWindowExA(0, "BUTTON", "Engine AutoFix", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_AUTOFIX, nullptr, nullptr);
             g_hBtnBuild = CreateWindowExA(0, "BUTTON", "Build & Install", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_BUILD, nullptr, nullptr);
             g_hBtnDev = CreateWindowExA(0, "BUTTON", "Dev Hot-Reload", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_DEV, nullptr, nullptr);
-            g_hCfg = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
-            g_hOmwLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
+            g_hCfg = CreateWindowExA(0, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
+            g_hOmwLog = CreateWindowExA(0, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
             g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
-            g_hLive = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_LIVE_EDIT, nullptr, nullptr);
-            g_hPlgList = CreateWindowExA(WS_EX_CLIENTEDGE, "LISTBOX", "", WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 0,0,0,0, hWnd, (HMENU)IDC_PLG_LIST, nullptr, nullptr);
+            g_hLive = CreateWindowExA(0, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0,0,0,0, hWnd, (HMENU)IDC_LIVE_EDIT, nullptr, nullptr);
+            g_hPlgList = CreateWindowExA(0, "LISTBOX", "", WS_CHILD | WS_VSCROLL | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, 0,0,0,0, hWnd, (HMENU)IDC_PLG_LIST, nullptr, nullptr);
             g_hBtnToggle = CreateWindowExA(0, "BUTTON", "Enable / Disable Plugin", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_TOGGLE, nullptr, nullptr);
-            g_hConIn = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "help", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_CON_INPUT, nullptr, nullptr);
+            g_hConIn = CreateWindowExA(0, "EDIT", "help", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_CON_INPUT, nullptr, nullptr);
             g_hBtnCon = CreateWindowExA(0, "BUTTON", "Run CSSE Command", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_CONSOLE, nullptr, nullptr);
-            g_hLuaInj = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "ui.showMessage('ChitScript Live!')", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
+            g_hLuaInj = CreateWindowExA(0, "EDIT", "ui.showMessage('ChitScript Live!')", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
             g_hBtnInj = CreateWindowExA(0, "BUTTON", "Inject Live Lua", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_INJECT, nullptr, nullptr);
             g_hBtnReload = CreateWindowExA(0, "BUTTON", "Hot-Reload Plugins", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_RELOAD, nullptr, nullptr);
             g_hBtnPing = CreateWindowExA(0, "BUTTON", "Ping CSSE Bridge", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_PING, nullptr, nullptr);
-            for (HWND ctl : { g_hPath, g_hLog, g_hLive, g_hPlgList, g_hConIn, g_hLuaInj, g_hCfg, g_hOmwLog }) SendMessageA(ctl, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
+            for (HWND ctl : { g_hPath, g_hLog, g_hLive, g_hPlgList, g_hConIn, g_hLuaInj, g_hCfg, g_hOmwLog }) { SendMessageA(ctl, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE); SetWindowTheme(ctl, L"DarkMode_Explorer", nullptr); } SetWindowTheme(g_hCode, L"DarkMode_Explorer", nullptr);
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             SwitchNavPage(hWnd, 0); SetTimer(hWnd, 1, 500, nullptr); return 0;
         }
