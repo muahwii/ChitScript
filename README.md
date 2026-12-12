@@ -1,6 +1,6 @@
-﻿![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
+![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
 
-# ChitScript (v7.6.1) Ã¢â‚¬â€ Pure C++20 OpenMW Studio, ChitLang Compiler & CSSE Bridge
+# ChitScript (v7.6.2) — Pure C++20 OpenMW Studio, ChitLang Compiler & CSSE Bridge
 
 **ChitScript** is a 100% pure C++20, zero-dependency Windows x64 studio and ahead-of-time gameplay compiler for **OpenMW 0.49, 0.50, and 0.51+**. It compiles indentation-based `.chit` mods into nil-safe OpenMW-Lua packages + native C++20 `.dll` plugins, audits load orders, and links live to a running `openmw.exe` session via **[OpenMW_NativeLoader (CSSE)](https://github.com/muahwii/OpenMW_NativeLoader)**.
 
@@ -8,10 +8,10 @@
 - **ChitLang Native C++20 AOT Compiler (`dist\chitlang.exe` / `chit.exe`):**
   - Compiles expressive `.chit` gameplay scripts into complete OpenMW 0.51+ mod packages (`player.lua`, `global.lua`, `.omwscripts`, `l10n`) plus inline `cpp_native` C++20 `.dll` plugins.
   - First-class **`import csse`** module binding directly into CSSE's LuaJIT 5.1 C-VM namespace (`csse.call`, `csse.resolve`, `csse.cosave_write`, `csse.cosave_read`, `csse.is_key_down`, `csse.consume_key`, `csse.sdk_version`).
-  - Built-in static validator and Lua 5.1 runtime sandbox (`chit validate-all examples\pack VALIDATION_REPORT.md` & `chit verify-all examples\pack` Ã¢â‚¬â€ `36/36` showcase presets passing with 0 errors).
-- **Native Win32 Dark IDE Studio (`dist\ChitScript.exe` Ã¢â‚¬â€ `1.2 MB` pure C++20):**
+  - Built-in static validator and Lua 5.1 runtime sandbox (`chit validate-all examples\pack VALIDATION_REPORT.md` & `chit verify-all examples\pack` — `36/36` showcase presets passing with 0 errors).
+- **Native Win32 Dark IDE Studio (`dist\ChitScript.exe` — `1.2 MB` pure C++20):**
   - RichEdit syntax highlighting, auto-indent, `Ctrl+F` Find, status bar, Load Order & `openmw.cfg` editor, `openmw.log` error inspector, and live shared-memory telemetry + Lua hot-injector (`Local\OpenMW_PluginState` / `Local\OpenMW_PluginCmd`).
-- **One-Click Load-Order & Script Auto-Fixer (`28` Audit Rules `CS001`ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“`CS901`):**
+- **One-Click Load-Order & Script Auto-Fixer (`28` Audit Rules `CS001`—`CS901`):**
   - Fixes wrong plugin master ordering (`openmw.cfg`), duplicate/missing `content=` entries, missing `data=` paths, unreferenced `.omwscripts`, deprecated enums (`ShortBlade`), handler casing (`OnUpdate` -> `onUpdate`), and silent UTF-8 BOM bugs with automatic `.bak` snapshots.
 
 ## Quick Start

@@ -1580,7 +1580,7 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath, cons
                         dirty = true;
                         logFinding("[DOCTOR HANDLER-FIXED] " + sp.string());
                     }
-                    for (std::sregex_iterator it(raw.begin(), raw.end(), rxRequire), end; it != end; ++it) {
+                    std::string noComments; { std::istringstream css(raw); std::string cl; while (std::getline(css, cl)) { std::string ct = Trim(cl); if (ct.rfind("--", 0) != 0) noComments += cl + "\n"; } } for (std::sregex_iterator it(noComments.begin(), noComments.end(), rxRequire), end; it != end; ++it) {
                         std::string modName = (*it)[1].str();
                         if (modName.rfind("openmw.", 0) == 0 || modName.rfind("openmw_aux.", 0) == 0 || modName.rfind("scripts.omw.", 0) == 0 || modName == "os" || modName == "io" || modName == "math" || modName == "string" || modName == "table" || modName == "coroutine" || modName == "debug" || modName == "package" || modName == "utf8") continue;
                         std::string modPath = modName;
@@ -1664,7 +1664,7 @@ auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::ste
 std::string summary = "[DOCTOR] Scanned " + std::to_string(filesScanned.load()) + " files & " + std::to_string(contents.size()) + " plugins in " + std::to_string(ms) + "ms (" + std::to_string(nThreads) + " threads) | BOMs: " + std::to_string(bomFixed.load()) + " | Casing: " + std::to_string(caseFixed.load()) + " | Dead .omwscripts: " + std::to_string(deadScripts.load()) + " | Context: " + std::to_string(ctxMismatches.load()) + " | Missing require(): " + std::to_string(deadRequires.load()) + " | Master issues: " + std::to_string(masterIssues) + " | Missing content=: " + std::to_string(missingContent) + " | VFS collisions: " + std::to_string(vfsCollisions);
 std::puts(summary.c_str());
 if (!reportMd.empty()) {
-std::string md = "# ChitScript Doctor Audit Report (v7.6.1)\n\n- Summary: " + summary + "\n\n## Findings\n\n";
+std::string md = "# ChitScript Doctor Audit Report (v7.6.2)\n\n- Summary: " + summary + "\n\n## Findings\n\n";
 if (findings.empty()) md += "- No issues detected.\n";
 else for (const auto& fn : findings) md += "- " + fn + "\n";
 WriteTextFile(reportMd, md);
@@ -1844,7 +1844,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v7.6.1\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v7.6.2\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
