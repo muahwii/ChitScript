@@ -240,7 +240,7 @@ static void DrawModernButton(const DRAWITEMSTRUCT* dis) {
     SetTextColor(hdc, fg);
     HFONT fnt = (HFONT)SendMessageA(dis->hwndItem, WM_GETFONT, 0, 0);
     HGDIOBJ oldFnt = fnt ? SelectObject(hdc, fnt) : nullptr;
-    DrawTextA(hdc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    DrawTextA(hdc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     if (oldFnt) SelectObject(hdc, oldFnt);
 }
 struct DetectedProfile { std::string label; fs::path modsDir, cfgPath; };
@@ -437,7 +437,7 @@ static void ToggleSelectedCssePlugin() {
 }
 
 static std::string ReadOpenMWCfgSummary() {
-    fs::path cfg = R"(C:\Morrowind Remastered\profiles\DEv\openmw.cfg)";
+    fs::path cfg = R"(C:\Modlists\NEMAS\profiles\NEMAS\openmw.cfg)";
     if (!fs::exists(cfg)) return "[INFO] openmw.cfg not found at C:\\Morrowind Remastered\\profiles\\DEv\\openmw.cfg";
     std::ifstream f(cfg);
     std::string line, out = "[ACTIVE PROFILE] " + cfg.string() + "\r\n==================================================================\r\n";
@@ -595,10 +595,10 @@ static void DrawModernControl(const DRAWITEMSTRUCT* dis) {
             if (g_hBadgeFont) SelectObject(memDC, g_hBadgeFont);
             SetTextColor(memDC, RGB(255, 255, 255));
             std::string bs = std::to_string(badge);
-            RECT br{ w - 34, 0, w - 10, h }; DrawTextA(memDC, bs.c_str(), -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            RECT br{ w - 34, 0, w - 10, h }; DrawTextA(memDC, bs.c_str(), -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
     } else {
-        DrawTextA(memDC, text, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextA(memDC, text, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     }
     if (of) SelectObject(memDC, of);
     BitBlt(hdc, rc.left, rc.top, w, h, memDC, 0, 0, SRCCOPY);
@@ -621,7 +621,7 @@ static void SwitchNavPage(HWND hWnd, int page) {
     if (g_hCfg) ShowWindow(g_hCfg, page == 3 ? SW_SHOW : SW_HIDE);
     if (g_hOmwLog) ShowWindow(g_hOmwLog, page == 4 ? SW_SHOW : SW_HIDE);
     if (page == 2) { RefreshCssePluginList(); SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str()); }
-    if (page == 3) SetWindowTextA(g_hCfg, ReadOpenMWCfgSummary().c_str());
+    if (page == 3) { if (!g_selCfgPath.empty() && fs::exists(g_selCfgPath)) { std::ifstream cf(g_selCfgPath, std::ios::binary); std::string txt((std::istreambuf_iterator<char>(cf)), std::istreambuf_iterator<char>()); SetWindowTextA(g_hCfg, ("[OPENMW.CFG] " + g_selCfgPath.string() + "\r\n========================================\r\n" + txt).c_str()); } else SetWindowTextA(g_hCfg, ReadOpenMWCfgSummary().c_str()); }
     if (page == 4) SetWindowTextA(g_hOmwLog, ReadOpenMWLogErrors().c_str());
     for (HWND nb : { g_hNavHealth, g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (nb) InvalidateRect(nb, nullptr, TRUE);
     InvalidateRect(hWnd, nullptr, TRUE);
@@ -761,7 +761,7 @@ if (g_navPage == 0) {
 int midX = sideW + (cr.right - sideW) / 2, midY = (cr.bottom - 76) / 2;
 GdipFillRoundRect(g, (float)midX - 46.0f, (float)midY - 152.0f, 92.0f, 92.0f, 46.0f, Gdiplus::Color(255, 43, 50, 69), Gdiplus::Color(255, 59, 130, 246));
 SetTextColor(hdc, RGB(96, 165, 250)); SelectObject(hdc, g_hHeroTitleFont);
-RECT ir{ midX - 46, midY - 152, midX + 46, midY - 60 }; DrawTextA(hdc, "CS", -1, &ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+RECT ir{ midX - 46, midY - 152, midX + 46, midY - 60 }; DrawTextA(hdc, "CS", -1, &ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 SetTextColor(hdc, RGB(248, 250, 252));
 RECT tr{ sideW + 24, midY - 46, cr.right - 24, midY - 10 }; DrawTextA(hdc, "Run your modlist health check", -1, &tr, DT_CENTER | DT_SINGLELINE);
 SetTextColor(hdc, RGB(148, 163, 184)); SelectObject(hdc, g_hHeroSubFont);
