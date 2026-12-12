@@ -1,6 +1,6 @@
 ![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
 
-# ChitScript (v7.9.0) — Pure C++20 OpenMW Studio, ChitLang Compiler & CSSE Bridge
+# ChitScript (v8.0.0) — Pure C++20 OpenMW Studio, ChitLang Compiler & CSSE Bridge
 
 **ChitScript** is a 100% pure C++20, zero-dependency Windows x64 studio and ahead-of-time gameplay compiler for **OpenMW 0.49, 0.50, and 0.51+**. It compiles indentation-based `.chit` mods into nil-safe OpenMW-Lua packages + native C++20 `.dll` plugins, audits load orders, and links live to a running `openmw.exe` session via **[OpenMW_NativeLoader (CSSE)](https://github.com/muahwii/OpenMW_NativeLoader)**.
 
@@ -13,6 +13,14 @@
   - RichEdit syntax highlighting, auto-indent, `Ctrl+F` Find, status bar, Load Order & `openmw.cfg` editor, `openmw.log` error inspector, and live shared-memory telemetry + Lua hot-injector (`Local\OpenMW_PluginState` / `Local\OpenMW_PluginCmd`).
 - **One-Click Load-Order & Script Auto-Fixer (`28` Audit Rules `CS001`—`CS901`):**
   - Fixes wrong plugin master ordering (`openmw.cfg`), duplicate/missing `content=` entries, missing `data=` paths, unreferenced `.omwscripts`, deprecated enums (`ShortBlade`), handler casing (`OnUpdate` -> `onUpdate`), and silent UTF-8 BOM bugs with automatic `.bak` snapshots.
+
+## One-Line Auto-Install (Windows x64)
+
+```powershell
+irm https://githubusercontent.com | iex
+```
+
+Or extract any release .zip and run `chitlang.exe install` to register `chit` in your User `PATH` and create Start Menu + Desktop shortcuts.
 
 ## Quick Start
 1. Build from source in pure C++20 (`x86_64-w64-mingw32-g++` + `windres`):
