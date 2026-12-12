@@ -1,6 +1,6 @@
 ![ChitLang](assets/badge-chitlang.svg) ![Compiler](assets/badge-compiler.svg)
 
-# ChitScript (v7.6.2) — Pure C++20 OpenMW Studio, ChitLang Compiler & CSSE Bridge
+# ChitScript (v7.7.0) — Pure C++20 OpenMW Studio, ChitLang Compiler & CSSE Bridge
 
 **ChitScript** is a 100% pure C++20, zero-dependency Windows x64 studio and ahead-of-time gameplay compiler for **OpenMW 0.49, 0.50, and 0.51+**. It compiles indentation-based `.chit` mods into nil-safe OpenMW-Lua packages + native C++20 `.dll` plugins, audits load orders, and links live to a running `openmw.exe` session via **[OpenMW_NativeLoader (CSSE)](https://github.com/muahwii/OpenMW_NativeLoader)**.
 
