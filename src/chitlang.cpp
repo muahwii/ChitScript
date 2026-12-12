@@ -1504,7 +1504,45 @@ static bool FastFixHandlerCasing(std::string& s) {
     return changed;
 }
 static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath, const fs::path& reportMd = fs::path(), bool forceFull = false) {
-    auto t0 = std::chrono::steady_clock::now();
+        auto t0 = std::chrono::steady_clock::now();
+    uint64_t treeSig = 14695981039346656037ULL;
+    auto hashMix = [&treeSig](uint64_t v) { treeSig ^= v; treeSig *= 1099511628211ULL; };
+    if (fs::exists(modsDir)) {
+        WIN32_FIND_DATAW mfd;
+        HANDLE hMod = FindFirstFileExW((modsDir.wstring() + L"\\*").c_str(), FindExInfoBasic, &mfd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+        if (hMod != INVALID_HANDLE_VALUE) {
+            do {
+                if (!(mfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || mfd.cFileName[0] == L'.') continue;
+                for (const wchar_t* p = mfd.cFileName; *p; ++p) hashMix((uint64_t)*p);
+                hashMix(((uint64_t)mfd.ftLastWriteTime.dwHighDateTime << 32) | mfd.ftLastWriteTime.dwLowDateTime);
+            } while (FindNextFileW(hMod, &mfd));
+            FindClose(hMod);
+        }
+    }
+    if (fs::exists(cfgPath)) {
+        WIN32_FILE_ATTRIBUTE_DATA fad{};
+        if (GetFileAttributesExW(cfgPath.wstring().c_str(), GetFileExInfoStandard, &fad)) {
+            hashMix(((uint64_t)fad.nFileSizeHigh << 32) | fad.nFileSizeLow);
+            hashMix(((uint64_t)fad.ftLastWriteTime.dwHighDateTime << 32) | fad.ftLastWriteTime.dwLowDateTime);
+        }
+    }
+    fs::path snapFile = fs::temp_directory_path() / "chitdoctor_v78.snap";
+    if (!forceFull && fs::exists(snapFile)) {
+        std::ifstream sinf(snapFile, std::ios::binary);
+        std::string hdr;
+        if (std::getline(sinf, hdr) && std::strtoull(hdr.c_str(), nullptr, 10) == treeSig && treeSig != 0) {
+            std::vector<std::string> cachedLines;
+            std::string sl;
+            while (std::getline(sinf, sl)) { if (!sl.empty()) cachedLines.push_back(sl); }
+            if (!cachedLines.empty()) {
+                for (size_t i = 0; i + 1 < cachedLines.size(); ++i) std::puts(cachedLines[i].c_str());
+                auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+                std::string instSummary = cachedLines.back() + " [INSTANT SNAPSHOT: " + std::to_string(ms) + "ms]";
+                std::puts(instSummary.c_str());
+                return;
+            }
+        }
+    }
     std::atomic<size_t> bomFixed{0}, caseFixed{0}, filesScanned{0}, filesSkipped{0}, deadScripts{0}, ctxMismatches{0}, deadRequires{0};
     size_t vfsCollisions = 0, missingContent = 0, masterIssues = 0, cfgDedup = 0;
     std::vector<std::string> cfgLines, dataDirs, contents, findings;
@@ -1755,8 +1793,8 @@ logFinding("[DOCTOR MASTER-ORDER] " + c + " loads before its master " + m);
 auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
 std::string summary = "[DOCTOR] Scanned " + std::to_string(filesScanned.load()) + " files (auto-skipped " + std::to_string(filesSkipped.load()) + " verified clean) & " + std::to_string(contents.size()) + " plugins in " + std::to_string(ms) + "ms (" + std::to_string(nThreads) + " threads) | BOMs: " + std::to_string(bomFixed.load()) + " | Casing: " + std::to_string(caseFixed.load()) + " | Dead .omwscripts: " + std::to_string(deadScripts.load()) + " | Context: " + std::to_string(ctxMismatches.load()) + " | Missing require(): " + std::to_string(deadRequires.load()) + " | Master issues: " + std::to_string(masterIssues) + " | Missing content=: " + std::to_string(missingContent) + " | VFS collisions: " + std::to_string(vfsCollisions);
 std::puts(summary.c_str());
-if (!reportMd.empty()) {
-std::string md = "# ChitScript Doctor Audit Report (v7.7.3)\n\n- Summary: " + summary + "\n\n## Findings\n\n";
+{ std::ofstream soutf(snapFile, std::ios::binary); soutf << treeSig << "\n"; for (const auto& fn : findings) soutf << fn << "\n"; soutf << summary << "\n"; } if (!reportMd.empty()) {
+std::string md = "# ChitScript Doctor Audit Report (v7.8.0)\n\n- Summary: " + summary + "\n\n## Findings\n\n";
 if (findings.empty()) md += "- No issues detected.\n";
 else for (const auto& fn : findings) md += "- " + fn + "\n";
 WriteTextFile(reportMd, md);
@@ -1935,7 +1973,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v7.7.3\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v7.8.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
