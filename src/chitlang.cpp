@@ -1818,8 +1818,7 @@ if (vit != vfsAllLua.end()) foundLua = vit->second;
 if (!hasBsa && foundLua.empty()) {
 deadScripts.fetch_add(1);
 hadIssue = true;
-logFinding("[DOCTOR DEAD-OMWSCRIPT] " + spStr + " -> missing " + scriptRel);
-} else if (!foundLua.empty() && flags.find("GLOBAL") != std::string::npos && flags.find("PLAYER") == std::string::npos) {
+logFinding("[DOCTOR DEAD-OMWSCRIPT] " + spStr + " -> missing " + scriptRel); if (autoFix) { fs::copy_file(sp, spStr + ".bak", fs::copy_options::skip_existing); std::istringstream fss(raw); std::string fl, rebuilt; bool modAny = false; while (std::getline(fss, fl)) { if (Trim(fl) == tline) { rebuilt += "# [ChitDoctor --fix] " + fl + "\n"; modAny = true; } else rebuilt += fl + "\n"; } if (modAny) { raw = rebuilt; dirty = true; } } } else if (!foundLua.empty() && flags.find("GLOBAL") != std::string::npos && flags.find("PLAYER") == std::string::npos) {
 std::ifstream lf(foundLua, std::ios::binary);
 std::string lraw((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
 size_t eh = lraw.find("engineHandlers");
