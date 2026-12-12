@@ -276,7 +276,7 @@ static std::string RunDoctorProcess(const fs::path& modsDir, const fs::path& cfg
     SetHandleInformation(hR, HANDLE_FLAG_INHERIT, 0);
     STARTUPINFOA si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; si.hStdOutput = hW; si.hStdError = hW;
     PROCESS_INFORMATION pi{}; std::vector<char> cb(cmd.begin(), cmd.end()); cb.push_back('\0'); std::string out;
-    if (CreateProcessA(nullptr, cb.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    if (CreateProcessA(nullptr, cb.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
         CloseHandle(hW); char buf[512]; DWORD n = 0;
         while (ReadFile(hR, buf, sizeof(buf) - 1, &n, nullptr) && n > 0) { buf[n] = '\0'; out += buf; }
         WaitForSingleObject(pi.hProcess, 30000); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
@@ -356,7 +356,7 @@ static void RunChitCommand(const std::string& subcmd, bool reloadAfter = false) 
     PROCESS_INFORMATION pi{};
     std::vector<char> cmdBuf(cmd.begin(), cmd.end());
     cmdBuf.push_back('\0');
-    if (CreateProcessA(nullptr, cmdBuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+    if (CreateProcessA(nullptr, cmdBuf.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, nullptr, &si, &pi)) {
         CloseHandle(hWrite);
         char buf[512];
         DWORD n = 0;
@@ -865,7 +865,7 @@ return DefWindowProcA(hWnd, msg, wParam, lParam);
     RegisterClassExA(&wc);
 
     g_hWnd = CreateWindowExA(0, wc.lpszClassName, "Chit Studio v8.0.0 — OpenMW Modlist Health & ChitScript IDE",
-        WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
+        WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);
 
