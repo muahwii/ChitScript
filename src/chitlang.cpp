@@ -1420,10 +1420,57 @@ WriteTextFile(l10nDir / "en.yaml", std::string("ModName: \"") + modName + "\"\n"
     return modRoot;
 }
 static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath) {
-    size_t bomFixed = 0, caseFixed = 0, filesScanned = 0;
+    size_t bomFixed = 0, caseFixed = 0, filesScanned = 0, deadScripts = 0, ctxMismatches = 0, vfsCollisions = 0, missingContent = 0, cfgDedup = 0;
+    std::vector<std::string> cfgLines, dataDirs, contents;
+    if (fs::exists(cfgPath)) {
+        std::ifstream cf(cfgPath, std::ios::binary);
+        std::unordered_set<std::string> seenData, seenContent;
+        std::string line;
+        while (std::getline(cf, line)) {
+            std::string t = Trim(line);
+            if (t.rfind("data=", 0) == 0) {
+                if (!seenData.insert(t).second) { cfgDedup++; continue; }
+                std::string d = Trim(t.substr(5));
+                if (d.size() >= 2 && d.front() == '"' && d.back() == '"') d = d.substr(1, d.size() - 2);
+                dataDirs.push_back(d);
+            } else if (t.rfind("content=", 0) == 0) {
+                if (!seenContent.insert(t).second) { cfgDedup++; continue; }
+                std::string cVal = Trim(t.substr(8));
+                std::string cClean;
+                for (size_t ci = 0; ci < cVal.size(); ++ci) {
+                    if (cVal[ci] == '\\' && ci + 1 < cVal.size() && cVal[ci + 1] == '&') continue;
+                    cClean += cVal[ci];
+                }
+                contents.push_back(cClean);
+            }
+            cfgLines.push_back(line);
+        }
+        cf.close();
+        if (cfgDedup > 0) {
+            fs::copy_file(cfgPath, cfgPath.string() + ".bak", fs::copy_options::overwrite_existing);
+            std::string outCfg;
+            for (const auto& l : cfgLines) outCfg += l + "\n";
+            WriteTextFile(cfgPath, outCfg);
+        }
+    }
+    std::unordered_map<std::string, std::string> vfsSeenLower;
     if (fs::exists(modsDir)) {
-        for (const auto& entry : fs::recursive_directory_iterator(modsDir)) {
+        for (const auto& entry : fs::recursive_directory_iterator(modsDir, fs::directory_options::skip_permission_denied)) {
             if (!entry.is_regular_file()) continue;
+            fs::path rel = fs::relative(entry.path(), modsDir);
+            auto it = rel.begin();
+            if (it != rel.end()) {
+                fs::path subRel;
+                ++it;
+                for (; it != rel.end(); ++it) subRel /= *it;
+                std::string sRel = subRel.generic_string();
+                if (!sRel.empty()) {
+                    std::string low = sRel;
+                    for (char& c : low) c = (char)std::tolower((unsigned char)c);
+                    auto ins = vfsSeenLower.emplace(low, sRel);
+                    if (!ins.second && ins.first->second != sRel) vfsCollisions++;
+                }
+            }
             std::string ext = entry.path().extension().string();
             if (ext != ".lua" && ext != ".yaml" && ext != ".yml" && ext != ".omwscripts") continue;
             filesScanned++;
@@ -1435,38 +1482,67 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath) {
                 raw.erase(0, 3);
                 bomFixed++;
                 dirty = true;
+                std::puts(("[DOCTOR BOM-STRIPPED] " + entry.path().string()).c_str());
             }
             if (ext == ".lua") {
                 std::string fixed = std::regex_replace(raw, std::regex(R"RX(\bOn(Update|KeyPress|Save|Load|Active|Inactive)\b)RX"), "on$1");
-                if (fixed != raw) { raw = fixed; caseFixed++; dirty = true; }
+                if (fixed != raw) {
+                    raw = fixed;
+                    caseFixed++;
+                    dirty = true;
+                    std::puts(("[DOCTOR HANDLER-FIXED] " + entry.path().string()).c_str());
+                }
+            } else if (ext == ".omwscripts") {
+                fs::path modRoot = entry.path().parent_path();
+                if (modRoot.filename() == "examples") continue;
+                bool hasBsa = false;
+                for (const auto& be : fs::directory_iterator(modRoot)) {
+                    if (be.is_regular_file() && be.path().extension() == ".bsa") { hasBsa = true; break; }
+                }
+                std::istringstream iss(raw);
+                std::string sline;
+                while (std::getline(iss, sline)) {
+                    std::string t = Trim(sline);
+                    if (t.empty() || t[0] == '#') continue;
+                    size_t colon = t.find(':');
+                    if (colon == std::string::npos) continue;
+                    std::string flags = Trim(t.substr(0, colon));
+                    std::string scriptRel = Trim(t.substr(colon + 1));
+                    fs::path foundLua;
+                    if (fs::exists(modRoot / scriptRel)) foundLua = modRoot / scriptRel;
+                    if (foundLua.empty()) {
+                        for (const auto& d : dataDirs) {
+                            fs::path cand = fs::path(d) / scriptRel;
+                            if (fs::exists(cand)) { foundLua = cand; break; }
+                        }
+                    }
+                    if (!hasBsa && foundLua.empty()) {
+                        deadScripts++;
+                        std::puts(("[DOCTOR DEAD-OMWSCRIPT] " + entry.path().string() + " -> missing " + scriptRel).c_str());
+                    } else if (!foundLua.empty() && flags.find("GLOBAL") != std::string::npos && flags.find("PLAYER") == std::string::npos) {
+                        std::ifstream lf(foundLua, std::ios::binary);
+                        std::string lraw((std::istreambuf_iterator<char>(lf)), std::istreambuf_iterator<char>());
+                        if (std::regex_search(lraw, std::regex(R"RX(engineHandlers\s*=\s*\{[^}]*\b(onKeyPress|onKeyRelease|onMouseButtonPress|UiModeChanged)\b)RX"))) {
+                            ctxMismatches++;
+                            std::puts(("[DOCTOR CONTEXT-MISMATCH] GLOBAL script registers PLAYER-only handler: " + foundLua.string()).c_str());
+                        }
+                    }
+                }
             }
             if (dirty) WriteTextFile(entry.path(), raw);
         }
     }
-    size_t cfgDedup = 0;
-    if (fs::exists(cfgPath)) {
-        std::ifstream cf(cfgPath, std::ios::binary);
-        std::vector<std::string> lines;
-        std::unordered_set<std::string> seenData, seenContent;
-        std::string line;
-        while (std::getline(cf, line)) {
-            std::string t = Trim(line);
-            if (t.rfind("data=", 0) == 0) {
-                if (!seenData.insert(t).second) { cfgDedup++; continue; }
-            } else if (t.rfind("content=", 0) == 0) {
-                if (!seenContent.insert(t).second) { cfgDedup++; continue; }
-            }
-            lines.push_back(line);
+    for (const auto& c : contents) {
+        bool found = false;
+        for (const auto& d : dataDirs) {
+            if (fs::exists(fs::path(d) / c)) { found = true; break; }
         }
-        cf.close();
-        if (cfgDedup > 0) {
-            fs::copy_file(cfgPath, cfgPath.string() + ".bak", fs::copy_options::overwrite_existing);
-            std::string outCfg;
-            for (const auto& l : lines) outCfg += l + "\n";
-            WriteTextFile(cfgPath, outCfg);
+        if (!found && !dataDirs.empty()) {
+            missingContent++;
+            std::puts(("[DOCTOR MISSING-CONTENT] " + c).c_str());
         }
     }
-    std::puts(("[DOCTOR] Scanned " + std::to_string(filesScanned) + " mod files | BOMs stripped: " + std::to_string(bomFixed) + " | Handler casing fixed: " + std::to_string(caseFixed) + " | CFG duplicates removed: " + std::to_string(cfgDedup)).c_str());
+    std::puts(("[DOCTOR] Scanned " + std::to_string(filesScanned) + " mod files | BOMs stripped: " + std::to_string(bomFixed) + " | Handler casing fixed: " + std::to_string(caseFixed) + " | Dead .omwscripts: " + std::to_string(deadScripts) + " | Context mismatches: " + std::to_string(ctxMismatches) + " | VFS case collisions: " + std::to_string(vfsCollisions) + " | Missing content=: " + std::to_string(missingContent) + " | CFG dupes: " + std::to_string(cfgDedup)).c_str());
 }
 static bool RunLuaRuntimeHarness(const fs::path& modRoot, std::string& errOut) {
     std::string modN = modRoot.filename().string();
@@ -2080,3 +2156,7 @@ on key("G"):
         return 1;
     }
 }
+
+
+
+
