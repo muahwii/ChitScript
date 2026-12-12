@@ -199,6 +199,47 @@ static fs::path ResolveChitExe() {
     return "chitlang.exe";
 }
 
+static void DrawModernButton(const DRAWITEMSTRUCT* dis) {
+    if (!dis) return;
+    HDC hdc = dis->hDC;
+    RECT rc = dis->rcItem;
+    char text[128]{};
+    GetWindowTextA(dis->hwndItem, text, sizeof(text));
+    std::string lbl(text);
+    bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+    bool focused = (dis->itemState & ODS_FOCUS) != 0;
+    COLORREF bg = RGB(33, 38, 45), border = RGB(56, 62, 71), fg = RGB(230, 237, 243);
+    if (lbl.find("Modlist Health") != std::string::npos || lbl.find("Quick Health") != std::string::npos || lbl.find("Auto-Fix") != std::string::npos || lbl.find("Build") != std::string::npos) {
+        bg = pressed ? RGB(26, 107, 45) : RGB(35, 134, 54);
+        border = RGB(63, 185, 80);
+        fg = RGB(255, 255, 255);
+    } else if (lbl.find("Live") != std::string::npos || lbl.find("Audit") != std::string::npos || lbl.find("Package") != std::string::npos || lbl.find("Inject") != std::string::npos) {
+        bg = pressed ? RGB(24, 83, 173) : RGB(31, 111, 235);
+        border = RGB(88, 166, 255);
+        fg = RGB(255, 255, 255);
+    } else if (pressed) {
+        bg = RGB(48, 54, 61);
+    }
+    if (focused) border = RGB(121, 192, 255);
+    HBRUSH fillBg = CreateSolidBrush(RGB(13, 17, 23));
+    FillRect(hdc, &rc, fillBg);
+    DeleteObject(fillBg);
+    HBRUSH br = CreateSolidBrush(bg);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
+    HGDIOBJ oldBr = SelectObject(hdc, br);
+    HGDIOBJ oldPen = SelectObject(hdc, pen);
+    RoundRect(hdc, rc.left, rc.top, rc.right, rc.bottom, 6, 6);
+    SelectObject(hdc, oldBr);
+    SelectObject(hdc, oldPen);
+    DeleteObject(br);
+    DeleteObject(pen);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, fg);
+    HFONT fnt = (HFONT)SendMessageA(dis->hwndItem, WM_GETFONT, 0, 0);
+    HGDIOBJ oldFnt = fnt ? SelectObject(hdc, fnt) : nullptr;
+    DrawTextA(hdc, text, -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (oldFnt) SelectObject(hdc, oldFnt);
+}
 struct DetectedProfile { std::string label; fs::path modsDir, cfgPath; };
 static std::vector<DetectedProfile> EnumerateOpenMWProfiles() {
     std::vector<DetectedProfile> list;
@@ -241,18 +282,19 @@ static LRESULT CALLBACK HealthWizardProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM 
     if (msg == WM_CREATE) {
         st = reinterpret_cast<HealthWizardState*>(reinterpret_cast<CREATESTRUCTA*>(lp)->lpCreateParams);
         SetWindowLongPtrA(hDlg, GWLP_USERDATA, (LONG_PTR)st);
-        CreateWindowExA(0, "STATIC", "Select OpenMW / MO2 / Wabbajack Modlist:", WS_CHILD | WS_VISIBLE, 14, 12, 480, 18, hDlg, nullptr, nullptr, nullptr);
+        BOOL dm = TRUE; DwmSetWindowAttribute(hDlg, 20, &dm, sizeof(dm)); CreateWindowExA(0, "STATIC", "Select OpenMW / MO2 / Wabbajack Modlist:", WS_CHILD | WS_VISIBLE, 14, 12, 480, 18, hDlg, nullptr, nullptr, nullptr);
         st->hCombo = CreateWindowExA(0, "COMBOBOX", "", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 14, 34, 386, 180, hDlg, (HMENU)2001, nullptr, nullptr);
-        CreateWindowExA(0, "BUTTON", "Browse...", WS_CHILD | WS_VISIBLE, 408, 33, 88, 25, hDlg, (HMENU)2002, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Browse...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 408, 33, 88, 25, hDlg, (HMENU)2002, nullptr, nullptr);
         st->hLbl = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_PATHELLIPSIS, 14, 66, 482, 34, hDlg, nullptr, nullptr, nullptr);
-        CreateWindowExA(0, "BUTTON", "Quick Health Scan (0.2s)", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 14, 112, 166, 32, hDlg, (HMENU)2003, nullptr, nullptr);
-        CreateWindowExA(0, "BUTTON", "Scan && Auto-Fix (--fix)", WS_CHILD | WS_VISIBLE, 188, 112, 166, 32, hDlg, (HMENU)2004, nullptr, nullptr);
-        CreateWindowExA(0, "BUTTON", "Deep Full Re-Scan", WS_CHILD | WS_VISIBLE, 362, 112, 134, 32, hDlg, (HMENU)2005, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Quick Health Scan (0.2s)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 14, 112, 166, 32, hDlg, (HMENU)2003, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Scan && Auto-Fix (--fix)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 188, 112, 166, 32, hDlg, (HMENU)2004, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Deep Full Re-Scan", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 362, 112, 134, 32, hDlg, (HMENU)2005, nullptr, nullptr);
         for (const auto& p : st->profiles) SendMessageA(st->hCombo, CB_ADDSTRING, 0, (LPARAM)p.label.c_str());
         if (!st->profiles.empty()) { SendMessageA(st->hCombo, CB_SETCURSEL, 0, 0); SetWindowTextA(st->hLbl, ("Mods: " + st->profiles[0].modsDir.string() + "\nConfig: " + st->profiles[0].cfgPath.string()).c_str()); }
         else SetWindowTextA(st->hLbl, "Click Browse... to select openmw.cfg");
+        EnumChildWindows(hDlg, [](HWND c, LPARAM f) -> BOOL { SendMessageA(c, WM_SETFONT, f, TRUE); return TRUE; }, (LPARAM)g_hUiFont);
         return 0;
-    } else if (msg == WM_COMMAND && st) {
+    } else if (msg == WM_DRAWITEM) { DrawModernButton(reinterpret_cast<const DRAWITEMSTRUCT*>(lp)); return TRUE; } else if (msg == WM_CTLCOLORSTATIC) { HDC hdc = (HDC)wp; SetTextColor(hdc, RGB(230, 237, 243)); SetBkColor(hdc, RGB(13, 17, 23)); return (LRESULT)g_hBgBrush; } else if (msg == WM_COMMAND && st) {
         int id = LOWORD(wp);
         if (id == 2001 && HIWORD(wp) == CBN_SELCHANGE) {
             int i = (int)SendMessageA(st->hCombo, CB_GETCURSEL, 0, 0);
@@ -275,7 +317,7 @@ static LRESULT CALLBACK HealthWizardProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM 
     return DefWindowProcA(hDlg, msg, wp, lp);
 }
 static void ShowModlistHealthWizard(HWND parent) {
-    WNDCLASSA wc{}; wc.lpfnWndProc = HealthWizardProc; wc.hInstance = GetModuleHandleA(nullptr); wc.lpszClassName = "ChitHealthWizardDlg"; wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    WNDCLASSA wc{}; wc.lpfnWndProc = HealthWizardProc; wc.hInstance = GetModuleHandleA(nullptr); wc.lpszClassName = "ChitHealthWizardDlg"; wc.hbrBackground = CreateSolidBrush(RGB(13, 17, 23));
     RegisterClassA(&wc); HealthWizardState st; st.profiles = EnumerateOpenMWProfiles();
     RECT rc{}; GetWindowRect(parent, &rc); int w = 520, h = 195;
     EnableWindow(parent, FALSE);
@@ -539,9 +581,9 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             TabCtrl_InsertItem(g_hTab, 3, &tie);
 
             g_hPath = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, 0, 0, 0, 0, hWnd, (HMENU)IDC_PATH_EDIT, nullptr, nullptr);
-            g_hBtnNew  = CreateWindowExA(0, "BUTTON", "New...",  WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_NEW, nullptr, nullptr);
-            g_hBtnOpen = CreateWindowExA(0, "BUTTON", "Open...", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_OPEN, nullptr, nullptr);
-            g_hBtnSave = CreateWindowExA(0, "BUTTON", "Save",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_SAVE, nullptr, nullptr);
+            g_hBtnNew  = CreateWindowExA(0, "BUTTON", "New...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_NEW, nullptr, nullptr);
+            g_hBtnOpen = CreateWindowExA(0, "BUTTON", "Open...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_OPEN, nullptr, nullptr);
+            g_hBtnSave = CreateWindowExA(0, "BUTTON", "Save", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_SAVE, nullptr, nullptr);
 
             g_hCode = CreateWindowExA(WS_EX_CLIENTEDGE, "RICHEDIT50W", "", WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL | ES_WANTRETURN, 0, 0, 0, 0, hWnd, (HMENU)IDC_CODE_EDIT, nullptr, nullptr);
             SendMessageA(g_hCode, EM_SETBKGNDCOLOR, 0, (LPARAM)RGB(22, 27, 34));
@@ -549,13 +591,13 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
 
             g_hLog = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_LOG_EDIT, nullptr, nullptr);
 
-            g_hBtnFmt    = CreateWindowExA(0, "BUTTON", "Format (fmt)",   WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_FMT, nullptr, nullptr);
-            g_hBtnLint   = CreateWindowExA(0, "BUTTON", "Lint (lint)",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_LINT, nullptr, nullptr);
-            g_hBtnAudit  = CreateWindowExA(0, "BUTTON", "Audit 100/100",  WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUDIT, nullptr, nullptr);
-            g_hBtnEmit   = CreateWindowExA(0, "BUTTON", "Emit Lua",       WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_EMIT, nullptr, nullptr);
-            g_hBtnDoctor = CreateWindowExA(0, "BUTTON", "Modlist Health",     WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DOCTOR, nullptr, nullptr);
-            g_hBtnPack    = CreateWindowExA(0, "BUTTON", "Package ZIP",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
-            g_hBtnAutofix = CreateWindowExA(0, "BUTTON", "Engine AutoFix", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUTOFIX, nullptr, nullptr);
+            g_hBtnFmt    = CreateWindowExA(0, "BUTTON", "Format (fmt)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_FMT, nullptr, nullptr);
+            g_hBtnLint   = CreateWindowExA(0, "BUTTON", "Lint (lint)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_LINT, nullptr, nullptr);
+            g_hBtnAudit  = CreateWindowExA(0, "BUTTON", "Audit 100/100", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUDIT, nullptr, nullptr);
+            g_hBtnEmit   = CreateWindowExA(0, "BUTTON", "Emit Lua", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_EMIT, nullptr, nullptr);
+            g_hBtnDoctor = CreateWindowExA(0, "BUTTON", "Modlist Health", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DOCTOR, nullptr, nullptr);
+            g_hBtnPack    = CreateWindowExA(0, "BUTTON", "Package ZIP", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_PACK, nullptr, nullptr);
+            g_hBtnAutofix = CreateWindowExA(0, "BUTTON", "Engine AutoFix", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_AUTOFIX, nullptr, nullptr);
             SendMessageA(g_hBtnAutofix, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             g_hCfg       = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
             g_hOmwLog    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
@@ -584,8 +626,8 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hConIn, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
             SendMessageA(g_hBtnCon, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SetTimer(hWnd, 1, 1000, nullptr);
-            g_hBtnBuild  = CreateWindowExA(0, "BUTTON", "Compile Mod",    WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_BUILD, nullptr, nullptr);
-            g_hBtnDev    = CreateWindowExA(0, "BUTTON", "Build & Launch", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DEV, nullptr, nullptr);
+            g_hBtnBuild  = CreateWindowExA(0, "BUTTON", "Compile Mod", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_BUILD, nullptr, nullptr);
+            g_hBtnDev    = CreateWindowExA(0, "BUTTON", "Build & Launch", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0, 0, 0, 0, hWnd, (HMENU)IDC_BTN_DEV, nullptr, nullptr);
 
             for (HWND ctl : { g_hTab, g_hPath, g_hBtnNew, g_hBtnOpen, g_hBtnSave, g_hBtnFmt, g_hBtnLint, g_hBtnAudit, g_hBtnEmit, g_hBtnDoctor, g_hBtnBuild, g_hBtnDev }) {
                 SendMessageA(ctl, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
@@ -598,7 +640,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             else if (fs::exists("examples\\examples_kinetic_feel.chit")) LoadChitFileToEditor("examples\\examples_kinetic_feel.chit");
             return 0;
         }
-        case WM_CTLCOLOREDIT:
+        case WM_DRAWITEM: DrawModernButton(reinterpret_cast<const DRAWITEMSTRUCT*>(lParam)); return TRUE; case WM_CTLCOLOREDIT:
         case WM_CTLCOLORSTATIC: {
             HDC hdc = (HDC)wParam;
             HWND hCtl = (HWND)lParam;
