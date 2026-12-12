@@ -1457,24 +1457,79 @@ struct WalkedFile {
     uint64_t size;
     uint64_t mtime;
 };
-static void FastWalkModTree(const std::wstring& rootDir, const std::wstring& relPrefix, std::vector<WalkedFile>& outFiles) {
+struct ThreadWalkResult {
+    std::vector<WalkedFile> scripts;
+    std::vector<std::pair<std::string, fs::path>> topLevel;
+    std::vector<std::pair<std::string, fs::path>> allLua;
+    std::vector<std::pair<uint64_t, uint64_t>> vfsHashes;
+};
+static inline uint64_t Fnv1a64W(const std::wstring& ws, bool lower) {
+    uint64_t h = 14695981039346656037ULL;
+    for (wchar_t wc : ws) {
+        wchar_t c = (lower && wc >= L'A' && wc <= L'Z') ? (wchar_t)(wc + 32) : wc;
+        h ^= (uint64_t)(uint16_t)c;
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+static inline bool EndsWithExtI(const wchar_t* name, size_t len, const wchar_t* ext, size_t elen) {
+    if (len < elen) return false;
+    for (size_t i = 0; i < elen; ++i) {
+        wchar_t a = name[len - elen + i];
+        if (a >= L'A' && a <= L'Z') a = (wchar_t)(a + 32);
+        if (a != ext[i]) return false;
+    }
+    return true;
+}
+static void FastWalkModTreeOpt(const std::wstring& rootDir, const std::wstring& relPrefix, ThreadWalkResult& out) {
     WIN32_FIND_DATAW ffd;
     std::wstring pattern = rootDir + L"\\*";
     HANDLE hFind = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &ffd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
     if (hFind == INVALID_HANDLE_VALUE) return;
     do {
-        if (ffd.cFileName[0] == L'.' && (ffd.cFileName[1] == L'\0' || (ffd.cFileName[1] == L'.' && ffd.cFileName[2] == L'\0'))) continue;
-        std::wstring name(ffd.cFileName);
-        std::wstring full = rootDir + L"\\" + name;
-        std::wstring rel = relPrefix.empty() ? name : (relPrefix + L"/" + name);
+        const wchar_t* fn = ffd.cFileName;
+        if (fn[0] == L'.' && (fn[1] == L'\0' || (fn[1] == L'.' && fn[2] == L'\0'))) continue;
+        size_t flen = std::wcslen(fn);
+        std::wstring full;
+        full.reserve(rootDir.size() + 1 + flen);
+        full.append(rootDir);
+        full.push_back(L'\\');
+        full.append(fn, flen);
+        std::wstring rel;
+        if (relPrefix.empty()) {
+            rel.assign(fn, flen);
+        } else {
+            rel.reserve(relPrefix.size() + 1 + flen);
+            rel.append(relPrefix);
+            rel.push_back(L'/');
+            rel.append(fn, flen);
+        }
         if (ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
-            if (name != L"$Recycle.Bin" && name != L".git" && name != L"MWSE" && name != L"mwse" && name != L"legacy" && name != L"examples") {
-                FastWalkModTree(full, rel, outFiles);
+            if (_wcsicmp(fn, L"$Recycle.Bin") != 0 && _wcsicmp(fn, L".git") != 0 && _wcsicmp(fn, L"MWSE") != 0 && _wcsicmp(fn, L"legacy") != 0 && _wcsicmp(fn, L"examples") != 0) {
+                FastWalkModTreeOpt(full, rel, out);
             }
         } else {
-            uint64_t sz = ((uint64_t)ffd.nFileSizeHigh << 32) | (uint64_t)ffd.nFileSizeLow;
-            uint64_t mt = ((uint64_t)ffd.ftLastWriteTime.dwHighDateTime << 32) | (uint64_t)ffd.ftLastWriteTime.dwLowDateTime;
-            outFiles.push_back(WalkedFile{std::move(full), std::move(rel), sz, mt});
+            out.vfsHashes.emplace_back(Fnv1a64W(rel, true), Fnv1a64W(rel, false));
+            bool isTop = relPrefix.empty();
+            bool isLua = EndsWithExtI(fn, flen, L".lua", 4);
+            bool isOmw = !isLua && EndsWithExtI(fn, flen, L".omwscripts", 11);
+            bool isYml = !isLua && !isOmw && (EndsWithExtI(fn, flen, L".yaml", 5) || EndsWithExtI(fn, flen, L".yml", 4));
+            if (isTop || isLua || isOmw || isYml) {
+                fs::path p(full);
+                std::string lowRel = fs::path(rel).generic_string();
+                for (char& c : lowRel) c = (char)std::tolower((unsigned char)c);
+                if (isTop) {
+                    std::string lowName = p.filename().string();
+                    for (char& c : lowName) c = (char)std::tolower((unsigned char)c);
+                    out.topLevel.emplace_back(std::move(lowName), p);
+                }
+                if (isLua) out.allLua.emplace_back(std::move(lowRel), p);
+                if (isLua || isOmw || isYml) {
+                    uint64_t sz = ((uint64_t)ffd.nFileSizeHigh << 32) | (uint64_t)ffd.nFileSizeLow;
+                    uint64_t mt = ((uint64_t)ffd.ftLastWriteTime.dwHighDateTime << 32) | (uint64_t)ffd.ftLastWriteTime.dwLowDateTime;
+                    out.scripts.push_back(WalkedFile{std::move(full), std::move(rel), sz, mt});
+                }
+            }
         }
     } while (FindNextFileW(hFind, &ffd));
     FindClose(hFind);
@@ -1504,7 +1559,13 @@ static bool FastFixHandlerCasing(std::string& s) {
     return changed;
 }
 static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath, const fs::path& reportMd = fs::path(), bool forceFull = false) {
-        auto t0 = std::chrono::steady_clock::now();
+    auto t0 = std::chrono::steady_clock::now();
+    auto toLowerAscii = [](std::string s) {
+        for (char& c : s) c = (char)std::tolower((unsigned char)c);
+        return s;
+    };
+    std::vector<std::wstring> modFolders;
+    modFolders.reserve(2500);
     uint64_t treeSig = 14695981039346656037ULL;
     auto hashMix = [&treeSig](uint64_t v) { treeSig ^= v; treeSig *= 1099511628211ULL; };
     if (fs::exists(modsDir)) {
@@ -1513,8 +1574,10 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath, cons
         if (hMod != INVALID_HANDLE_VALUE) {
             do {
                 if (!(mfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || mfd.cFileName[0] == L'.') continue;
-                for (const wchar_t* p = mfd.cFileName; *p; ++p) hashMix((uint64_t)*p);
+                std::wstring fn(mfd.cFileName);
+                for (wchar_t wc : fn) hashMix((uint64_t)wc);
                 hashMix(((uint64_t)mfd.ftLastWriteTime.dwHighDateTime << 32) | mfd.ftLastWriteTime.dwLowDateTime);
+                modFolders.push_back(modsDir.wstring() + L"\\" + fn);
             } while (FindNextFileW(hMod, &mfd));
             FindClose(hMod);
         }
@@ -1526,7 +1589,7 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath, cons
             hashMix(((uint64_t)fad.ftLastWriteTime.dwHighDateTime << 32) | fad.ftLastWriteTime.dwLowDateTime);
         }
     }
-    fs::path snapFile = fs::temp_directory_path() / "chitdoctor_v78.snap";
+    fs::path snapFile = fs::temp_directory_path() / "chitdoctor_v79.snap";
     if (!forceFull && fs::exists(snapFile)) {
         std::ifstream sinf(snapFile, std::ios::binary);
         std::string hdr;
@@ -1552,11 +1615,7 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath, cons
         std::puts(msg.c_str());
         findings.push_back(msg);
     };
-    auto toLowerAscii = [](std::string s) {
-        for (char& c : s) c = (char)std::tolower((unsigned char)c);
-        return s;
-    };
-    fs::path cacheFile = fs::temp_directory_path() / "chitdoctor_v77.cache";
+    fs::path cacheFile = fs::temp_directory_path() / "chitdoctor_v79.cache";
     std::unordered_map<std::string, std::pair<uint64_t, uint64_t>> goodCache;
     if (!forceFull && fs::exists(cacheFile)) {
         std::ifstream cinf(cacheFile, std::ios::binary);
@@ -1578,114 +1637,114 @@ static void RunChitDoctor(const fs::path& modsDir, const fs::path& cfgPath, cons
         while (std::getline(cf, line)) {
             std::string t = Trim(line);
             if (t.rfind("data=", 0) == 0) {
-                if (!seenData.insert(t).second) { cfgDedup++; continue; }
-                std::string d = Trim(t.substr(5));
-                if (d.size() >= 2 && d.front() == '"' && d.back() == '"') d = d.substr(1, d.size() - 2);
-                dataDirs.push_back(d);
-            } else if (t.rfind("content=", 0) == 0) {
-                if (!seenContent.insert(t).second) { cfgDedup++; continue; }
-                std::string cVal = Trim(t.substr(8));
-                std::string cClean;
-                for (size_t ci = 0; ci < cVal.size(); ++ci) {
-                    if (cVal[ci] == '\\' && ci + 1 < cVal.size() && cVal[ci + 1] == '&') continue;
-                    cClean += cVal[ci];
-                }
-                contents.push_back(cClean);
-            }
-            cfgLines.push_back(line);
-        }
-        cf.close();
-        if (cfgDedup > 0) {
-            fs::copy_file(cfgPath, cfgPath.string() + ".bak", fs::copy_options::overwrite_existing);
-            std::string outCfg;
-            for (const auto& l : cfgLines) outCfg += l + "\n";
-            WriteTextFile(cfgPath, outCfg);
-        }
-    }
-    std::unordered_map<std::string, fs::path> vfsTopLevel, vfsAllRel;
-    std::unordered_map<std::string, std::string> vfsSeenLower;
-    vfsTopLevel.reserve(4096);
-    vfsAllRel.reserve(250000);
-    vfsSeenLower.reserve(250000);
-    std::vector<WalkedFile> scriptCandidates;
-    scriptCandidates.reserve(4096);
-    if (fs::exists(modsDir)) {
-        WIN32_FIND_DATAW mfd;
-        std::wstring mPat = modsDir.wstring() + L"\\*";
-        HANDLE hMod = FindFirstFileExW(mPat.c_str(), FindExInfoBasic, &mfd, FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
-        if (hMod != INVALID_HANDLE_VALUE) {
-            std::vector<WalkedFile> modFiles;
-            modFiles.reserve(2048);
-            do {
-                if (!(mfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
-                if (mfd.cFileName[0] == L'.') continue;
-                std::wstring modFolder = modsDir.wstring() + L"\\" + mfd.cFileName;
-                modFiles.clear();
-                FastWalkModTree(modFolder, L"", modFiles);
-                for (auto& wf : modFiles) {
-                    fs::path p(wf.full);
-                    std::string sRel = fs::path(wf.rel).generic_string();
-                    std::string lowRel = toLowerAscii(sRel);
-                    auto ins = vfsSeenLower.emplace(lowRel, sRel);
-                    if (!ins.second && ins.first->second != sRel) vfsCollisions++;
-                    vfsAllRel[lowRel] = p;
-                    if (wf.rel.find(L'/') == std::wstring::npos) {
-                        vfsTopLevel[toLowerAscii(p.filename().string())] = p;
-                    }
-                    std::string ext = toLowerAscii(p.extension().string());
-                    if (ext == ".lua" || ext == ".yaml" || ext == ".yml" || ext == ".omwscripts") {
-                        scriptCandidates.push_back(std::move(wf));
-                    }
-                }
-            } while (FindNextFileW(hMod, &mfd));
-            FindClose(hMod);
-        }
-    }
-    std::vector<uint8_t> candClean(scriptCandidates.size(), 0);
-    unsigned int nThreads = std::max(1u, std::min(16u, std::thread::hardware_concurrency()));
-    std::atomic<size_t> nextIdx{0};
-    std::vector<std::thread> workers;
-    for (unsigned int t = 0; t < nThreads; ++t) {
-        workers.emplace_back([&]() {
-            while (true) {
-                size_t idx = nextIdx.fetch_add(1);
-                if (idx >= scriptCandidates.size()) break;
-                const WalkedFile& wf = scriptCandidates[idx];
-                fs::path sp(wf.full);
-                std::string spStr = sp.string();
-                auto cit = goodCache.find(spStr);
-                if (cit != goodCache.end() && cit->second.first == wf.size && cit->second.second == wf.mtime) {
-                    filesSkipped.fetch_add(1);
-                    candClean[idx] = 1;
-                    continue;
-                }
-                std::string ext = toLowerAscii(sp.extension().string());
-                filesScanned.fetch_add(1);
-                std::ifstream f(sp, std::ios::binary);
-                std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-                f.close();
-                bool dirty = false;
-                bool hadIssue = false;
-                if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) {
-                    raw.erase(0, 3);
-                    bomFixed.fetch_add(1);
-                    dirty = true;
-                    hadIssue = true;
-                    logFinding("[DOCTOR BOM-STRIPPED] " + spStr);
-                }
-                if (ext == ".lua") {
-                    if (FastFixHandlerCasing(raw)) {
-                        caseFixed.fetch_add(1);
-                        dirty = true;
-                        hadIssue = true;
-                        logFinding("[DOCTOR HANDLER-FIXED] " + spStr);
-                    }
-                    std::istringstream css(raw);
-                    std::string cl;
+if (!seenData.insert(t).second) { cfgDedup++; continue; }
+std::string d = Trim(t.substr(5));
+if (d.size() >= 2 && d.front() == '"' && d.back() == '"') d = d.substr(1, d.size() - 2);
+dataDirs.push_back(d);
+} else if (t.rfind("content=", 0) == 0) {
+if (!seenContent.insert(t).second) { cfgDedup++; continue; }
+std::string cVal = Trim(t.substr(8));
+std::string cClean;
+for (size_t ci = 0; ci < cVal.size(); ++ci) {
+if (cVal[ci] == '\\' && ci + 1 < cVal.size() && cVal[ci + 1] == '&') continue;
+cClean += cVal[ci];
+}
+contents.push_back(cClean);
+}
+cfgLines.push_back(line);
+}
+cf.close();
+if (cfgDedup > 0) {
+fs::copy_file(cfgPath, cfgPath.string() + ".bak", fs::copy_options::overwrite_existing);
+std::string outCfg;
+for (const auto& l : cfgLines) outCfg += l + "\n";
+WriteTextFile(cfgPath, outCfg);
+}
+}
+unsigned int nThreads = std::max(1u, std::min(16u, std::thread::hardware_concurrency()));
+std::vector<ThreadWalkResult> walkRes(nThreads);
+std::atomic<size_t> nextMod{0};
+std::vector<std::thread> walkWorkers;
+for (unsigned int t = 0; t < nThreads; ++t) {
+walkWorkers.emplace_back([&, t]() {
+auto& out = walkRes[t];
+out.scripts.reserve(512);
+out.topLevel.reserve(512);
+out.allLua.reserve(512);
+out.vfsHashes.reserve(16384);
+while (true) {
+size_t mi = nextMod.fetch_add(1);
+if (mi >= modFolders.size()) break;
+FastWalkModTreeOpt(modFolders[mi], L"", out);
+}
+});
+}
+for (auto& w : walkWorkers) w.join();
+std::unordered_map<std::string, fs::path> vfsTopLevel, vfsAllLua;
+std::unordered_map<uint64_t, uint64_t> vfsHashSeen;
+vfsTopLevel.reserve(4096);
+vfsAllLua.reserve(8192);
+vfsHashSeen.reserve(250000);
+std::vector<WalkedFile> scriptCandidates;
+scriptCandidates.reserve(4096);
+for (auto& wr : walkRes) {
+for (const auto& hp : wr.vfsHashes) {
+auto ins = vfsHashSeen.emplace(hp.first, hp.second);
+if (!ins.second && ins.first->second != hp.second) vfsCollisions++;
+}
+for (auto& tl : wr.topLevel) vfsTopLevel[std::move(tl.first)] = std::move(tl.second);
+for (auto& al : wr.allLua) vfsAllLua[std::move(al.first)] = std::move(al.second);
+for (auto& sc : wr.scripts) scriptCandidates.push_back(std::move(sc));
+}
+std::vector<uint8_t> candClean(scriptCandidates.size(), 0);
+std::atomic<size_t> nextIdx{0};
+std::vector<std::thread> workers;
+for (unsigned int t = 0; t < nThreads; ++t) {
+workers.emplace_back([&]() {
+while (true) {
+size_t idx = nextIdx.fetch_add(1);
+if (idx >= scriptCandidates.size()) break;
+const WalkedFile& wf = scriptCandidates[idx];
+fs::path sp(wf.full);
+std::string spStr = sp.string();
+auto cit = goodCache.find(spStr);
+if (cit != goodCache.end() && cit->second.first == wf.size && cit->second.second == wf.mtime) {
+filesSkipped.fetch_add(1);
+candClean[idx] = 1;
+continue;
+}
+std::string ext = toLowerAscii(sp.extension().string());
+filesScanned.fetch_add(1);
+std::ifstream f(sp, std::ios::binary);
+std::string raw((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+f.close();
+bool dirty = false;
+bool hadIssue = false;
+if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF && (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF) {
+raw.erase(0, 3);
+bomFixed.fetch_add(1);
+dirty = true;
+hadIssue = true;
+logFinding("[DOCTOR BOM-STRIPPED] " + spStr);
+}
+if (ext == ".lua") {
+if (FastFixHandlerCasing(raw)) {
+caseFixed.fetch_add(1);
+dirty = true;
+hadIssue = true;
+logFinding("[DOCTOR HANDLER-FIXED] " + spStr);
+}
+std::istringstream css(raw);
+std::string cl;
 while (std::getline(css, cl)) {
-size_t cmt = cl.find("--"); std::string ct = Trim((cmt != std::string::npos) ? cl.substr(0, cmt) : cl); if (ct.empty()) continue;
-if (ct.find("pcall") != std::string::npos) continue;
-size_t rpos = ct.find("require"); if (rpos == std::string::npos) continue; if (rpos > 0 && (std::isalnum((unsigned char)ct[rpos - 1]) || ct[rpos - 1] == '_')) continue; char afterReq = (rpos + 7 < ct.size()) ? ct[rpos + 7] : '\0'; if (std::isalnum((unsigned char)afterReq) || afterReq == '_') continue;
+size_t cmt = cl.find("--");
+std::string ct = Trim((cmt != std::string::npos) ? cl.substr(0, cmt) : cl);
+if (ct.empty() || ct.find("pcall") != std::string::npos) continue;
+size_t rpos = ct.find("require");
+if (rpos == std::string::npos) continue;
+if (rpos > 0 && (std::isalnum((unsigned char)ct[rpos - 1]) || ct[rpos - 1] == '_')) continue;
+char afterReq = (rpos + 7 < ct.size()) ? ct[rpos + 7] : '\0';
+if (std::isalnum((unsigned char)afterReq) || afterReq == '_') continue;
 size_t q1 = ct.find_first_of("'\"", rpos + 7);
 if (q1 == std::string::npos) continue;
 char qch = ct[q1];
@@ -1697,7 +1756,15 @@ std::string modPath = modName;
 for (char& ch : modPath) if (ch == '.') ch = '/';
 std::string lowLua = toLowerAscii(modPath + ".lua");
 std::string lowInit = toLowerAscii(modPath + "/init.lua");
-fs::path relDir = sp.parent_path(); bool relFound = fs::exists(relDir / (modPath + ".lua")) || fs::exists(relDir / modPath / "init.lua"); if (!relFound) { std::string suffix = "/" + lowLua; for (const auto& kv : vfsAllRel) { if (kv.first.size() > suffix.size() && kv.first.compare(kv.first.size() - suffix.size(), suffix.size(), suffix) == 0) { relFound = true; break; } } } if (!relFound && !vfsAllRel.count(lowLua) && !vfsAllRel.count(lowInit)) {
+fs::path relDir = sp.parent_path();
+bool relFound = fs::exists(relDir / (modPath + ".lua")) || fs::exists(relDir / modPath / "init.lua");
+if (!relFound) {
+std::string suffix = "/" + lowLua;
+for (const auto& kv : vfsAllLua) {
+if (kv.first.size() > suffix.size() && kv.first.compare(kv.first.size() - suffix.size(), suffix.size(), suffix) == 0) { relFound = true; break; }
+}
+}
+if (!relFound && !vfsAllLua.count(lowLua) && !vfsAllLua.count(lowInit)) {
 deadRequires.fetch_add(1);
 hadIssue = true;
 logFinding("[DOCTOR MISSING-REQUIRE] " + spStr + " -> require('" + modName + "')");
@@ -1722,8 +1789,8 @@ fs::path foundLua;
 fs::path localCand = modRoot / scriptRel;
 if (fs::exists(localCand)) foundLua = localCand;
 if (foundLua.empty()) {
-auto vit = vfsAllRel.find(toLowerAscii(scriptRel));
-if (vit != vfsAllRel.end()) foundLua = vit->second;
+auto vit = vfsAllLua.find(toLowerAscii(scriptRel));
+if (vit != vfsAllLua.end()) foundLua = vit->second;
 }
 if (!hasBsa && foundLua.empty()) {
 deadScripts.fetch_add(1);
@@ -1793,8 +1860,14 @@ logFinding("[DOCTOR MASTER-ORDER] " + c + " loads before its master " + m);
 auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
 std::string summary = "[DOCTOR] Scanned " + std::to_string(filesScanned.load()) + " files (auto-skipped " + std::to_string(filesSkipped.load()) + " verified clean) & " + std::to_string(contents.size()) + " plugins in " + std::to_string(ms) + "ms (" + std::to_string(nThreads) + " threads) | BOMs: " + std::to_string(bomFixed.load()) + " | Casing: " + std::to_string(caseFixed.load()) + " | Dead .omwscripts: " + std::to_string(deadScripts.load()) + " | Context: " + std::to_string(ctxMismatches.load()) + " | Missing require(): " + std::to_string(deadRequires.load()) + " | Master issues: " + std::to_string(masterIssues) + " | Missing content=: " + std::to_string(missingContent) + " | VFS collisions: " + std::to_string(vfsCollisions);
 std::puts(summary.c_str());
-{ std::ofstream soutf(snapFile, std::ios::binary); soutf << treeSig << "\n"; for (const auto& fn : findings) soutf << fn << "\n"; soutf << summary << "\n"; } if (!reportMd.empty()) {
-std::string md = "# ChitScript Doctor Audit Report (v7.8.0)\n\n- Summary: " + summary + "\n\n## Findings\n\n";
+{
+std::ofstream soutf(snapFile, std::ios::binary);
+soutf << treeSig << "\n";
+for (const auto& fn : findings) soutf << fn << "\n";
+soutf << summary << "\n";
+}
+if (!reportMd.empty()) {
+std::string md = "# ChitScript Doctor Audit Report (v7.9.0)\n\n- Summary: " + summary + "\n\n## Findings\n\n";
 if (findings.empty()) md += "- No issues detected.\n";
 else for (const auto& fn : findings) md += "- " + fn + "\n";
 WriteTextFile(reportMd, md);
@@ -1973,7 +2046,7 @@ int main(int argc, char** argv) {
     try {
         std::string a1 = (argc >= 2) ? argv[1] : "-h";
         if (a1 == "-h" || a1 == "--help") {
-            std::puts("ChitLang Native C++20 Compiler v7.8.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
+            std::puts("ChitLang Native C++20 Compiler v7.9.0\nUsage:\n  chit dev [extra.chit] [mods_dir]\n  chit stats <file.chit>\n  chit bench <file.chit>\n  chit docs [out_md]\n  chit emit <file.chit>\n  chit fmt <file.chit>\n  chit lint <file.chit>\n  chit build <file.chit> [mods_dir]\n  chit new <ModName> [out_dir]\n  chit check <file.chit>\n  chit audit <file.chit>\n  chit pack <file.chit> [out_dir]\n  chit doctor [mods_dir|openmw.cfg] [openmw.cfg]\n  chit watch <file.chit> [mods_dir]");
             return 0;
         }
         fs::path defaultMods = R"(C:\Morrowind Remastered\mods)";
