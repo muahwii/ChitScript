@@ -14,6 +14,8 @@
 - **One-Click Load-Order & Script Auto-Fixer (`28` Audit Rules `CS001`—`CS901`):**
   - Fixes wrong plugin master ordering (`openmw.cfg`), duplicate/missing `content=` entries, missing `data=` paths, unreferenced `.omwscripts`, deprecated enums (`ShortBlade`), handler casing (`OnUpdate` -> `onUpdate`), and silent UTF-8 BOM bugs with automatic `.bak` snapshots.
 
+![Chit Studio Preview](assets/chit-studio-preview.jpg)
+
 ## One-Line Auto-Install (Windows x64)
 
 ```powershell
