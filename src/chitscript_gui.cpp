@@ -522,12 +522,12 @@ static void OpenFindDialog() {
     FindTextA(&g_fr);
 }
 
-static int g_navPage = 0, g_issueBadge = 0, g_csseBadge = 0, g_scanState = 0;
+static int g_navPage = 0, g_issueBadge = 0, g_csseBadge = 0, g_scanState = 0; static bool g_modToolsOpen = false;
 static float g_scanAngle = 0.0f, g_scanPct = 0.0f;
 static std::atomic<bool> g_scanRunning{false};
 static std::mutex g_scanMtx;
 static std::string g_scanResultRaw, g_scanHeadline = "All clear! No issues found.", g_scanDetail = "Your OpenMW scripts, .omwscripts, and plugin load order look healthy.";
-static HWND g_hNavHealth = nullptr, g_hNavEditor = nullptr, g_hNavLive = nullptr, g_hNavCfg = nullptr, g_hNavLog = nullptr;
+static HWND g_hNavHealth = nullptr, g_hNavFolder = nullptr, g_hNavEditor = nullptr, g_hNavLive = nullptr, g_hNavCfg = nullptr, g_hNavLog = nullptr;
 static HWND g_hHeroScan = nullptr, g_hHeroFix = nullptr, g_hHeroSwitch = nullptr, g_hHeroDeep = nullptr, g_hBotAction = nullptr, g_hResBack = nullptr;
 static HFONT g_hHeroTitleFont = nullptr, g_hHeroSubFont = nullptr, g_hBoldFont = nullptr, g_hBadgeFont = nullptr;
 static std::string g_lastHealthSummary = "Ready to scan your OpenMW scripts, .omwscripts, and plugin load order.";
@@ -567,7 +567,7 @@ static void DrawModernControl(const DRAWITEMSTRUCT* dis) {
     HFONT fnt = ((isAct || id == 3010 || id == 3014) && g_hBoldFont) ? g_hBoldFont : g_hUiFont;
     HGDIOBJ of = fnt ? SelectObject(memDC, fnt) : nullptr;
     if (isNav) {
-        RECT tr{ 16, 0, w - 40, h }; DrawTextA(memDC, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        RECT tr{ (id >= 3002 && id <= 3005) ? 28 : 16, 0, w - 40, h }; DrawTextA(memDC, text, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         if (badge > 0) { if (g_hBadgeFont) SelectObject(memDC, g_hBadgeFont); SetTextColor(memDC, RGB(255,255,255)); std::string bs = std::to_string(badge); RECT br{ w - 34, 0, w - 10, h }; DrawTextA(memDC, bs.c_str(), -1, &br, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); }
     } else DrawTextA(memDC, text, -1, &zrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     if (of) { SelectObject(memDC, of); } BitBlt(hdc, rc.left, rc.top, w, h, memDC, 0, 0, SRCCOPY); SelectObject(memDC, oldBmp); DeleteObject(memBmp); DeleteDC(memDC);
@@ -643,10 +643,11 @@ static void StartAnimatedScan(HWND hWnd, const std::string& flags) {
 static void LayoutControls(int w, int h) {
     int sideW = 228, cx = sideW + 16, cw = std::max(300, w - sideW - 32);
     if (g_hNavHealth) MoveWindow(g_hNavHealth, 12, 24, sideW - 24, 38, TRUE);
-    if (g_hNavEditor) MoveWindow(g_hNavEditor, 12, 68, sideW - 24, 38, TRUE);
-    if (g_hNavLive)   MoveWindow(g_hNavLive,   12, 112, sideW - 24, 38, TRUE);
-    if (g_hNavCfg)    MoveWindow(g_hNavCfg,    12, 156, sideW - 24, 38, TRUE);
-    if (g_hNavLog)    MoveWindow(g_hNavLog,    12, 200, sideW - 24, 38, TRUE);
+    if (g_hNavFolder) MoveWindow(g_hNavFolder, 12, 68, sideW - 24, 36, TRUE);
+    if (g_hNavEditor) MoveWindow(g_hNavEditor, 18, 108, sideW - 30, 34, TRUE);
+    if (g_hNavLive)   MoveWindow(g_hNavLive,   18, 144, sideW - 30, 34, TRUE);
+    if (g_hNavCfg)    MoveWindow(g_hNavCfg,    18, 180, sideW - 30, 34, TRUE);
+    if (g_hNavLog)    MoveWindow(g_hNavLog,    18, 216, sideW - 30, 34, TRUE);
     if (g_hHeroSwitch) MoveWindow(g_hHeroSwitch, 24, h - 54, sideW - 48, 32, TRUE);
     int midX = sideW + (w - sideW) / 2, heroY = (h - 76) / 2 + 44;
     if (g_hHeroScan) MoveWindow(g_hHeroScan, midX - 155, heroY, 146, 38, TRUE);
@@ -695,11 +696,11 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hHeroSubFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
             g_hCodeFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
             g_detectedProfiles = EnumerateOpenMWProfiles(); SyncActiveProfileSelection();
-            g_hNavHealth = CreateWindowExA(0, "BUTTON", "Health Check", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3001, nullptr, nullptr);
-            g_hNavEditor = CreateWindowExA(0, "BUTTON", "Script Studio", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3002, nullptr, nullptr);
-            g_hNavLive = CreateWindowExA(0, "BUTTON", "Live OpenMW (CSSE)", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3003, nullptr, nullptr);
-            g_hNavCfg = CreateWindowExA(0, "BUTTON", "Load Order & Config", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3004, nullptr, nullptr);
-            g_hNavLog = CreateWindowExA(0, "BUTTON", "Engine Logs", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3005, nullptr, nullptr);
+            g_hNavHealth = CreateWindowExA(0, "BUTTON", "Health Check", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3001, nullptr, nullptr); g_hNavFolder = CreateWindowExA(0, "BUTTON", "Modding Tools  >", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3009, nullptr, nullptr);
+            g_hNavEditor = CreateWindowExA(0, "BUTTON", "Script Studio", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3002, nullptr, nullptr);
+            g_hNavLive = CreateWindowExA(0, "BUTTON", "Live OpenMW (CSSE)", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3003, nullptr, nullptr);
+            g_hNavCfg = CreateWindowExA(0, "BUTTON", "Load Order & Config", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3004, nullptr, nullptr);
+            g_hNavLog = CreateWindowExA(0, "BUTTON", "Engine Logs", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3005, nullptr, nullptr);
             g_hHeroScan = CreateWindowExA(0, "BUTTON", "Scan now", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3010, nullptr, nullptr);
             g_hHeroFix = CreateWindowExA(0, "BUTTON", "Scan & Auto-Fix", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3011, nullptr, nullptr);
             g_hHeroSwitch = CreateWindowExA(0, "BUTTON", "Switch Modlist...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3012, nullptr, nullptr);
@@ -809,7 +810,7 @@ case WM_SIZE: LayoutControls(LOWORD(lParam), HIWORD(lParam)); InvalidateRect(hWn
 case WM_COMMAND: {
 int id = LOWORD(wParam), code = HIWORD(wParam);
 if (id == IDC_CODE_EDIT && code == EN_CHANGE) { HighlightChitSyntax(); return 0; }
-if (id >= 3001 && id <= 3005) { SwitchNavPage(hWnd, id - 3001); return 0; }
+if (id == 3009) { g_modToolsOpen = !g_modToolsOpen; SetWindowTextA(g_hNavFolder, g_modToolsOpen ? "Modding Tools  v" : "Modding Tools  >"); for (HWND sb : { g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (sb) ShowWindow(sb, g_modToolsOpen ? SW_SHOW : SW_HIDE); InvalidateRect(g_hNavFolder, nullptr, TRUE); return 0; } if (id >= 3001 && id <= 3005) { if (id >= 3002 && !g_modToolsOpen) { g_modToolsOpen = true; SetWindowTextA(g_hNavFolder, "Modding Tools  v"); for (HWND sb : { g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (sb) ShowWindow(sb, SW_SHOW); } SwitchNavPage(hWnd, id - 3001); return 0; }
 if (id == 3010) { StartAnimatedScan(hWnd, ""); return 0; }
 if (id == 3011) { StartAnimatedScan(hWnd, " --fix"); return 0; }
 if (id == 3013) { StartAnimatedScan(hWnd, " --full"); return 0; }
