@@ -528,7 +528,7 @@ static float g_scanAngle = 0.0f, g_scanPct = 0.0f;
 static std::atomic<bool> g_scanRunning{false};
 static std::mutex g_scanMtx;
 static std::string g_scanResultRaw, g_scanHeadline = "All clear! No issues found.", g_scanDetail = "Your OpenMW scripts, .omwscripts, and plugin load order look healthy.";
-static HWND g_hNavHealth = nullptr, g_hNavFolder = nullptr, g_hNavEditor = nullptr, g_hNavLive = nullptr, g_hNavCfg = nullptr, g_hNavLog = nullptr;
+static HWND g_hWinMin = nullptr, g_hWinMax = nullptr, g_hWinClose = nullptr, g_hNavHealth = nullptr, g_hNavFolder = nullptr, g_hNavEditor = nullptr, g_hNavLive = nullptr, g_hNavCfg = nullptr, g_hNavLog = nullptr;
 static HWND g_hHeroScan = nullptr, g_hHeroFix = nullptr, g_hHeroSwitch = nullptr, g_hHeroDeep = nullptr, g_hBotAction = nullptr, g_hResBack = nullptr;
 static HFONT g_hHeroTitleFont = nullptr, g_hHeroSubFont = nullptr, g_hBoldFont = nullptr, g_hBadgeFont = nullptr;
 static std::string g_lastHealthSummary = "Ready to scan your OpenMW scripts, .omwscripts, and plugin load order.";
@@ -552,11 +552,10 @@ static void DrawModernControl(const DRAWITEMSTRUCT* dis) {
     HDC memDC = CreateCompatibleDC(hdc); HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h); HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
     char text[128]{}; GetWindowTextA(dis->hwndItem, text, sizeof(text)); std::string lbl(text);
     bool pressed = (dis->itemState & ODS_SELECTED) != 0, isNav = (id >= 3001 && id <= 3005), isAct = (isNav && (id - 3001) == g_navPage);
-    COLORREF pCol = isNav ? RGB(25, 29, 40) : ((id == 3012) ? RGB(33, 38, 52) : ((id == 3014) ? RGB(27, 32, 44) : RGB(35, 40, 54)));
+    bool isWinBtn = (id >= 3020 && id <= 3022); COLORREF pCol = isWinBtn ? RGB(20, 23, 32) : (isNav ? RGB(25, 29, 40) : ((id == 3012) ? RGB(33, 38, 52) : ((id == 3014) ? RGB(27, 32, 44) : RGB(35, 40, 54))));
     HBRUSH fb = CreateSolidBrush(pCol); RECT zrc{0, 0, w, h}; FillRect(memDC, &zrc, fb); DeleteObject(fb);
-    Gdiplus::Graphics g(memDC); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    Gdiplus::Color bg(255, 43, 50, 69), bd(255, 58, 67, 92); COLORREF fg = RGB(226, 232, 240); float rad = 8.0f;
-    if (isNav) { bg = isAct ? Gdiplus::Color(255, 43, 50, 69) : (pressed ? Gdiplus::Color(255, 34, 39, 54) : Gdiplus::Color(255, 25, 29, 40)); bd = Gdiplus::Color(0,0,0,0); fg = isAct ? RGB(255,255,255) : RGB(160,174,192); }
+    Gdiplus::Graphics g(memDC); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias); Gdiplus::Color bg(255, 43, 50, 69), bd(255, 58, 67, 92); COLORREF fg = RGB(226, 232, 240); float rad = 8.0f;
+    if (isWinBtn) { bg = pressed ? (id == 3022 ? Gdiplus::Color(255, 225, 29, 72) : Gdiplus::Color(255, 43, 50, 69)) : Gdiplus::Color(255, 20, 23, 32); bd = Gdiplus::Color(0,0,0,0); fg = RGB(203, 213, 225); rad = 0.0f; } else if (isNav) { bg = isAct ? Gdiplus::Color(255, 43, 50, 69) : (pressed ? Gdiplus::Color(255, 34, 39, 54) : Gdiplus::Color(255, 25, 29, 40)); bd = Gdiplus::Color(0,0,0,0); fg = isAct ? RGB(255,255,255) : RGB(160,174,192); }
     else if (id == 3010 || id == 3014 || lbl.find("Build") != std::string::npos) { bg = pressed ? Gdiplus::Color(255, 29, 78, 216) : Gdiplus::Color(255, 37, 99, 235); bd = Gdiplus::Color(0,0,0,0); fg = RGB(255,255,255); rad = (float)h * 0.5f; }
     else if (id == 3011 || id == 3012 || lbl.find("AutoFix") != std::string::npos) { bg = pressed ? Gdiplus::Color(255, 21, 128, 61) : Gdiplus::Color(255, 22, 163, 74); bd = Gdiplus::Color(0,0,0,0); fg = RGB(255,255,255); rad = (float)h * 0.5f; }
     else if (id == 3013 || id == 3015) { bg = pressed ? Gdiplus::Color(255, 55, 65, 81) : Gdiplus::Color(255, 43, 50, 69); rad = (float)h * 0.5f; }
@@ -642,21 +641,21 @@ static void StartAnimatedScan(HWND hWnd, const std::string& flags) {
     }).detach();
 }
 static void LayoutControls(int w, int h) {
-    int sideW = 228, cx = sideW + 16, cw = std::max(300, w - sideW - 32);
-    if (g_hNavHealth) MoveWindow(g_hNavHealth, 12, 24, sideW - 24, 38, TRUE);
-    if (g_hNavFolder) MoveWindow(g_hNavFolder, 12, 68, sideW - 24, 36, TRUE);
-    if (g_hNavEditor) MoveWindow(g_hNavEditor, 18, 108, sideW - 30, 34, TRUE);
-    if (g_hNavLive)   MoveWindow(g_hNavLive,   18, 144, sideW - 30, 34, TRUE);
-    if (g_hNavCfg)    MoveWindow(g_hNavCfg,    18, 180, sideW - 30, 34, TRUE);
-    if (g_hNavLog)    MoveWindow(g_hNavLog,    18, 216, sideW - 30, 34, TRUE);
+    int topH = 40, sideW = 228, cx = sideW + 16, cw = std::max(300, w - sideW - 32); if (g_hWinMin) MoveWindow(g_hWinMin, w - 138, 0, 46, topH, TRUE); if (g_hWinMax) MoveWindow(g_hWinMax, w - 92, 0, 46, topH, TRUE); if (g_hWinClose) MoveWindow(g_hWinClose, w - 46, 0, 46, topH, TRUE);
+    if (g_hNavHealth) MoveWindow(g_hNavHealth, 12, topH + 16, sideW - 24, 38, TRUE);
+    if (g_hNavFolder) MoveWindow(g_hNavFolder, 12, topH + 60, sideW - 24, 36, TRUE);
+    if (g_hNavEditor) MoveWindow(g_hNavEditor, 18, topH + 100, sideW - 30, 34, TRUE);
+    if (g_hNavLive)   MoveWindow(g_hNavLive,   18, topH + 136, sideW - 30, 34, TRUE);
+    if (g_hNavCfg)    MoveWindow(g_hNavCfg,    18, topH + 172, sideW - 30, 34, TRUE);
+    if (g_hNavLog)    MoveWindow(g_hNavLog,    18, topH + 208, sideW - 30, 34, TRUE);
     if (g_hHeroSwitch) MoveWindow(g_hHeroSwitch, 24, h - 54, sideW - 48, 32, TRUE);
-    int midX = sideW + (w - sideW) / 2, heroY = (h - 76) / 2 + 44;
+    int midX = sideW + (w - sideW) / 2, heroY = topH + (h - topH - 76) / 2 + 44;
     if (g_hHeroScan) MoveWindow(g_hHeroScan, midX - 155, heroY, 146, 38, TRUE);
     if (g_hHeroFix)  MoveWindow(g_hHeroFix,  (g_scanState == 2) ? (midX - 155) : (midX + 9), heroY, 146, 38, TRUE);
     if (g_hResBack)  MoveWindow(g_hResBack,  midX + 9, heroY, 146, 38, TRUE);
     if (g_hHeroDeep) MoveWindow(g_hHeroDeep, midX - 80,  heroY + 48, 160, 28, TRUE);
     if (g_hBotAction) MoveWindow(g_hBotAction, w - 156, h - 54, 134, 34, TRUE);
-    int top = 56, logH = 136, codeY = top + 40, codeH = std::max(120, h - codeY - logH - 56);
+    int top = topH + 54, logH = 136, codeY = top + 40, codeH = std::max(120, h - codeY - logH - 56);
     if (g_hPath) MoveWindow(g_hPath, cx + 8, top + 4, cw - 262, 22, TRUE);
     if (g_hBtnNew)  MoveWindow(g_hBtnNew,  cx + cw - 238, top, 74, 26, TRUE);
     if (g_hBtnOpen) MoveWindow(g_hBtnOpen, cx + cw - 160, top, 74, 26, TRUE);
@@ -688,7 +687,7 @@ static void LayoutControls(int w, int h) {
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
         case WM_CREATE: {
-            BOOL dm = TRUE; DwmSetWindowAttribute(hWnd, 20, &dm, sizeof(dm));
+            BOOL dm = TRUE; DwmSetWindowAttribute(hWnd, 20, &dm, sizeof(dm)); int rPref = 2; DwmSetWindowAttribute(hWnd, 33, &rPref, sizeof(rPref)); g_hWinMin = CreateWindowExA(0, "BUTTON", "-", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3020, nullptr, nullptr); g_hWinMax = CreateWindowExA(0, "BUTTON", "[]", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3021, nullptr, nullptr); g_hWinClose = CreateWindowExA(0, "BUTTON", "X", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3022, nullptr, nullptr);
             g_hBgBrush = CreateSolidBrush(RGB(35, 40, 54)); g_hEditBrush = CreateSolidBrush(RGB(25, 29, 40));
             g_hUiFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
             g_hBoldFont = CreateFontA(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
@@ -739,15 +738,15 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             if (fs::exists("examples_kinetic_feel.chit")) LoadChitFileToEditor("examples_kinetic_feel.chit");
             SwitchNavPage(hWnd, 0); SetTimer(hWnd, 1, 500, nullptr); return 0;
         }
-        case WM_ERASEBKGND: return 1;
+        case WM_NCCALCSIZE: if (wParam == TRUE) return 0; break; case WM_NCHITTEST: { LRESULT hit = DefWindowProcA(hWnd, msg, wParam, lParam); if (hit == HTCLIENT) { POINT pt{ (short)LOWORD(lParam), (short)HIWORD(lParam) }; ScreenToClient(hWnd, &pt); RECT rc{}; GetClientRect(hWnd, &rc); if (pt.x < 6 && pt.y < 6) return HTTOPLEFT; if (pt.x > rc.right - 6 && pt.y < 6) return HTTOPRIGHT; if (pt.x < 6 && pt.y > rc.bottom - 6) return HTBOTTOMLEFT; if (pt.x > rc.right - 6 && pt.y > rc.bottom - 6) return HTBOTTOMRIGHT; if (pt.x < 6) return HTLEFT; if (pt.x > rc.right - 6) return HTRIGHT; if (pt.y < 6) return HTTOP; if (pt.y > rc.bottom - 6) return HTBOTTOM; if (pt.y < 40 && pt.x < rc.right - 140) return HTCAPTION; } return hit; } case WM_ERASEBKGND: return 1;
         case WM_PAINT: {
             PAINTSTRUCT ps{}; HDC hdc = BeginPaint(hWnd, &ps); RECT cr{}; GetClientRect(hWnd, &cr);
-            int w = cr.right, h = cr.bottom, sideW = 228;
+            int topH = 40, w = cr.right, h = cr.bottom, sideW = 228;
             if (w <= 0 || h <= 0) { EndPaint(hWnd, &ps); return 0; }
             HDC memDC = CreateCompatibleDC(hdc); HBITMAP memBmp = CreateCompatibleBitmap(hdc, w, h); HGDIOBJ oldBmp = SelectObject(memDC, memBmp);
             HBRUSH mainBr = CreateSolidBrush(RGB(35, 40, 54)); FillRect(memDC, &cr, mainBr); DeleteObject(mainBr);
-            RECT sideRc{ 0, 0, sideW, h }; HBRUSH sb = CreateSolidBrush(RGB(25, 29, 40)); FillRect(memDC, &sideRc, sb); DeleteObject(sb);
-            Gdiplus::Graphics g(memDC); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+            RECT topRc{ 0, 0, w, topH }; HBRUSH tb = CreateSolidBrush(RGB(20, 23, 32)); FillRect(memDC, &topRc, tb); DeleteObject(tb); RECT sideRc{ 0, topH, sideW, h }; HBRUSH sb = CreateSolidBrush(RGB(25, 29, 40)); FillRect(memDC, &sideRc, sb); DeleteObject(sb);
+            Gdiplus::Graphics g(memDC); g.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias); GdipFillRoundRect(g, 14.0f, 8.0f, 24.0f, 24.0f, 6.0f, Gdiplus::Color(255, 37, 99, 235)); SetBkMode(memDC, TRANSPARENT); SetTextColor(memDC, RGB(255,255,255)); SelectObject(memDC, g_hBadgeFont); RECT icr{ 14, 8, 38, 32 }; DrawTextA(memDC, "CS", -1, &icr, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX); SetTextColor(memDC, RGB(241, 245, 249)); SelectObject(memDC, g_hBoldFont); RECT wtr{ 46, 0, 320, topH }; DrawTextA(memDC, "Chit Studio", -1, &wtr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             GdipFillRoundRect(g, 12.0f, (float)h - 108.0f, (float)sideW - 24.0f, 96.0f, 10.0f, Gdiplus::Color(255, 33, 38, 52), Gdiplus::Color(255, 48, 55, 74));
             SetBkMode(memDC, TRANSPARENT); SetTextColor(memDC, RGB(148, 163, 184)); SelectObject(memDC, g_hUiFont);
             RECT l1{ 24, h - 98, sideW - 24, h - 80 }; DrawTextA(memDC, "Active Modlist Profile", -1, &l1, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
@@ -755,7 +754,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             std::string pn = g_hasCustomSel ? g_selCfgPath.parent_path().filename().string() : (!g_detectedProfiles.empty() ? g_detectedProfiles[g_activeProfileIdx].label : "No modlist detected");
             RECT l2{ 24, h - 80, sideW - 24, h - 60 }; DrawTextA(memDC, pn.c_str(), -1, &l2, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             if (g_navPage == 0) {
-int midX = sideW + (w - sideW) / 2, midY = (h - 76) / 2;
+int midX = sideW + (w - sideW) / 2, midY = topH + (h - topH - 76) / 2;
 if (g_scanState == 0) {
 GdipFillRoundRect(g, (float)midX - 46.0f, (float)midY - 152.0f, 92.0f, 92.0f, 46.0f, Gdiplus::Color(255, 43, 50, 69), Gdiplus::Color(255, 59, 130, 246));
 SetTextColor(memDC, RGB(96, 165, 250)); SelectObject(memDC, g_hHeroTitleFont);
@@ -811,7 +810,7 @@ case WM_SIZE: LayoutControls(LOWORD(lParam), HIWORD(lParam)); InvalidateRect(hWn
 case WM_COMMAND: {
 int id = LOWORD(wParam), code = HIWORD(wParam);
 if (id == IDC_CODE_EDIT && code == EN_CHANGE) { HighlightChitSyntax(); return 0; }
-if (id == 3009) { g_modToolsOpen = !g_modToolsOpen; SetWindowTextA(g_hNavFolder, g_modToolsOpen ? "Modding Tools  v" : "Modding Tools  >"); for (HWND sb : { g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (sb) ShowWindow(sb, g_modToolsOpen ? SW_SHOW : SW_HIDE); InvalidateRect(g_hNavFolder, nullptr, TRUE); return 0; } if (id >= 3001 && id <= 3005) { if (id >= 3002 && !g_modToolsOpen) { g_modToolsOpen = true; SetWindowTextA(g_hNavFolder, "Modding Tools  v"); for (HWND sb : { g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (sb) ShowWindow(sb, SW_SHOW); } SwitchNavPage(hWnd, id - 3001); return 0; }
+if (id == 3009) { g_modToolsOpen = !g_modToolsOpen; SetWindowTextA(g_hNavFolder, g_modToolsOpen ? "Modding Tools  v" : "Modding Tools  >"); for (HWND sb : { g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (sb) ShowWindow(sb, g_modToolsOpen ? SW_SHOW : SW_HIDE); InvalidateRect(g_hNavFolder, nullptr, TRUE); return 0; } if (id == 3020) { ShowWindow(hWnd, SW_MINIMIZE); return 0; } if (id == 3021) { ShowWindow(hWnd, IsZoomed(hWnd) ? SW_RESTORE : SW_MAXIMIZE); return 0; } if (id == 3022) { PostMessageA(hWnd, WM_CLOSE, 0, 0); return 0; } if (id >= 3001 && id <= 3005) { if (id >= 3002 && !g_modToolsOpen) { g_modToolsOpen = true; SetWindowTextA(g_hNavFolder, "Modding Tools  v"); for (HWND sb : { g_hNavEditor, g_hNavLive, g_hNavCfg, g_hNavLog }) if (sb) ShowWindow(sb, SW_SHOW); } SwitchNavPage(hWnd, id - 3001); return 0; }
 if (id == 3010) { StartAnimatedScan(hWnd, ""); return 0; }
 if (id == 3011) { StartAnimatedScan(hWnd, " --fix"); return 0; }
 if (id == 3013) { StartAnimatedScan(hWnd, " --full"); return 0; }
@@ -865,7 +864,7 @@ return DefWindowProcA(hWnd, msg, wParam, lParam);
     RegisterClassExA(&wc);
 
     g_hWnd = CreateWindowExA(0, wc.lpszClassName, "Chit Studio v8.0.0 — OpenMW Modlist Health & ChitScript IDE",
-        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
+        WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);
 
