@@ -689,12 +689,12 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_CREATE: {
             BOOL dm = TRUE; DwmSetWindowAttribute(hWnd, 20, &dm, sizeof(dm)); int rPref = 2; DwmSetWindowAttribute(hWnd, 33, &rPref, sizeof(rPref)); COLORREF bCol = RGB(20, 23, 32); DwmSetWindowAttribute(hWnd, 34, &bCol, sizeof(bCol)); g_hWinMin = CreateWindowExA(0, "BUTTON", "-", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3020, nullptr, nullptr); g_hWinMax = CreateWindowExA(0, "BUTTON", "[]", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3021, nullptr, nullptr); g_hWinClose = CreateWindowExA(0, "BUTTON", "X", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3022, nullptr, nullptr);
             g_hBgBrush = CreateSolidBrush(RGB(35, 40, 54)); g_hEditBrush = CreateSolidBrush(RGB(25, 29, 40));
-            g_hUiFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-            g_hBoldFont = CreateFontA(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-            g_hBadgeFont = CreateFontA(-11, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-            g_hHeroTitleFont = CreateFontA(-26, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-            g_hHeroSubFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI");
-            g_hCodeFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
+            g_hUiFont = CreateFontA(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI Variable Text");
+            g_hBoldFont = CreateFontA(-14, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI Variable Text");
+            g_hBadgeFont = CreateFontA(-11, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI Variable Text");
+            g_hHeroTitleFont = CreateFontA(-28, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI Variable Display");
+            g_hHeroSubFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Segoe UI Variable Text");
+            g_hCodeFont = CreateFontA(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, "Cascadia Code");
             g_detectedProfiles = EnumerateOpenMWProfiles(); SyncActiveProfileSelection();
             g_hNavHealth = CreateWindowExA(0, "BUTTON", "Health Check", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3001, nullptr, nullptr); g_hNavFolder = CreateWindowExA(0, "BUTTON", "Modding Tools  >", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3009, nullptr, nullptr);
             g_hNavEditor = CreateWindowExA(0, "BUTTON", "Script Studio", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)3002, nullptr, nullptr);
