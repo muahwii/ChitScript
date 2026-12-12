@@ -5,6 +5,7 @@
 #include <shellapi.h>
 #include <uxtheme.h>
 #include <thread>
+#include <cmath>
 #include <atomic>
 #include <mutex>
 #include <commctrl.h>
@@ -524,7 +525,7 @@ static void OpenFindDialog() {
 }
 
 static int g_navPage = 0, g_issueBadge = 0, g_csseBadge = 0, g_scanState = 0; static bool g_modToolsOpen = false;
-static float g_scanAngle = 0.0f, g_scanPct = 0.0f;
+static float g_scanAngle = 0.0f, g_scanPct = 0.0f; static LARGE_INTEGER g_qpcFreq{}, g_qpcLast{};
 static std::atomic<bool> g_scanRunning{false};
 static std::mutex g_scanMtx;
 static std::string g_scanResultRaw, g_scanHeadline = "All clear! No issues found.", g_scanDetail = "Your OpenMW scripts, .omwscripts, and plugin load order look healthy.";
@@ -628,7 +629,7 @@ static void StartAnimatedScan(HWND hWnd, const std::string& flags) {
     SyncActiveProfileSelection();
     if (g_selCfgPath.empty() || !fs::exists(g_selCfgPath)) { MessageBoxA(hWnd, "Click 'Switch Modlist...' in the bottom-left sidebar to select openmw.cfg.", "Chit Studio — Health Check", MB_OK | MB_ICONWARNING); return; }
     g_scanState = 1; g_scanPct = 4.0f; g_scanAngle = 0.0f; g_scanRunning.store(true);
-    SyncHealthButtonsVisibility(); InvalidateRect(hWnd, nullptr, TRUE); SetTimer(hWnd, 2, 16, nullptr);
+    SyncHealthButtonsVisibility(); InvalidateRect(hWnd, nullptr, TRUE); QueryPerformanceFrequency(&g_qpcFreq); QueryPerformanceCounter(&g_qpcLast); SetTimer(hWnd, 2, 4, nullptr);
     fs::path mDir = g_selModsDir, cPath = g_selCfgPath;
     std::thread([hWnd, mDir, cPath, flags]() {
         ULONGLONG t0 = GetTickCount64();
@@ -799,7 +800,7 @@ case WM_DRAWITEM: DrawModernControl(reinterpret_cast<const DRAWITEMSTRUCT*>(lPar
 case WM_CTLCOLOREDIT: case WM_CTLCOLORLISTBOX: case WM_CTLCOLORSTATIC: { HDC hdc = (HDC)wParam; SetTextColor(hdc, RGB(230, 237, 243)); SetBkColor(hdc, RGB(25, 29, 40)); return (LRESULT)g_hEditBrush; }
 case WM_TIMER:
 if (wParam == 1 && g_navPage == 2) SetWindowTextA(g_hLive, ReadOpenMWSharedState().c_str());
-if (wParam == 2 && g_scanState == 1) { g_scanAngle += 11.0f; if (g_scanAngle >= 360.0f) g_scanAngle -= 360.0f; if (g_scanPct < 96.0f) g_scanPct += (96.0f - g_scanPct) * 0.065f; InvalidateRect(hWnd, nullptr, FALSE); }
+if (wParam == 2 && g_scanState == 1) { LARGE_INTEGER now{}; QueryPerformanceCounter(&now); float dt = (g_qpcFreq.QuadPart > 0) ? (float)(now.QuadPart - g_qpcLast.QuadPart) / (float)g_qpcFreq.QuadPart : 0.00416f; if (dt > 0.05f) dt = 0.05f; g_qpcLast = now; g_scanAngle = std::fmod(g_scanAngle + dt * 420.0f, 360.0f); if (g_scanPct < 97.0f) g_scanPct += (97.0f - g_scanPct) * (1.0f - std::exp(-dt * 4.5f)); InvalidateRect(hWnd, nullptr, FALSE); }
 return 0;
 case WM_APP + 1: {
 KillTimer(hWnd, 2); std::string raw; { std::lock_guard<std::mutex> lk(g_scanMtx); raw = g_scanResultRaw; }
