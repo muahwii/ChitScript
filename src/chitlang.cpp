@@ -1762,7 +1762,7 @@ std::string cl;
 while (std::getline(css, cl)) {
 size_t cmt = cl.find("--");
 std::string ct = Trim((cmt != std::string::npos) ? cl.substr(0, cmt) : cl);
-if (ct.empty() || ct.find("pcall") != std::string::npos) continue;
+if (ct.empty() || ct.find("pcall") != std::string::npos || ct.find("safeRequire") != std::string::npos || ct.find("tryRequire") != std::string::npos || raw.find("function safeRequire") != std::string::npos || raw.find("function tryRequire") != std::string::npos) continue;
 size_t rpos = ct.find("require");
 if (rpos == std::string::npos) continue;
 if (rpos > 0 && (std::isalnum((unsigned char)ct[rpos - 1]) || ct[rpos - 1] == '_')) continue;
@@ -1774,7 +1774,7 @@ char qch = ct[q1];
 size_t q2 = ct.find(qch, q1 + 1);
 if (q2 == std::string::npos) continue;
 std::string modName = ct.substr(q1 + 1, q2 - q1 - 1);
-if (modName.empty() || modName.front() == '/' || modName.front() == '.' || modName.back() == '.' || modName.back() == '/' || modName.find('%') != std::string::npos || modName.find(':') != std::string::npos || ct.find("..", rpos) != std::string::npos || modName.rfind("openmw.", 0) == 0 || modName.rfind("openmw_aux.", 0) == 0 || modName.rfind("scripts.omw.", 0) == 0 || modName == "os" || modName == "io" || modName == "math" || modName == "string" || modName == "table" || modName == "coroutine" || modName == "debug" || modName == "package" || modName == "utf8") continue;
+if (modName.empty() || modName.front() == '/' || modName.front() == '.' || modName.back() == '.' || modName.back() == '/' || modName.find('%') != std::string::npos || modName.find(':') != std::string::npos || ct.find("..", rpos) != std::string::npos || modName.rfind("openmw.", 0) == 0 || modName.rfind("openmw_aux.", 0) == 0 || modName.rfind("scripts.omw.", 0) == 0 || modName.rfind("MWSE.", 0) == 0 || modName.rfind("mwse.", 0) == 0 || modName.find('[') != std::string::npos || modName.find(' ') != std::string::npos || modName == "os" || modName == "io" || modName == "math" || modName == "string" || modName == "table" || modName == "coroutine" || modName == "debug" || modName == "package" || modName == "utf8") continue;
 std::string modPath = modName;
 for (char& ch : modPath) if (ch == '.') ch = '/';
 std::string lowLua = toLowerAscii(modPath + ".lua");
