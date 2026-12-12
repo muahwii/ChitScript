@@ -627,7 +627,7 @@ static void ParseScanSummaryForUser(const std::string& out, bool wasFix) {
 static void StartAnimatedScan(HWND hWnd, const std::string& flags) {
     if (g_scanRunning.load()) return;
     SyncActiveProfileSelection();
-    if (g_selCfgPath.empty() || !fs::exists(g_selCfgPath)) { MessageBoxA(hWnd, "Click 'Switch Modlist...' in the bottom-left sidebar to select openmw.cfg.", "ChitScript Health Check", MB_OK | MB_ICONWARNING); return; }
+    if (g_selCfgPath.empty() || !fs::exists(g_selCfgPath)) { MessageBoxA(hWnd, "Click 'Switch Modlist...' in the bottom-left sidebar to select openmw.cfg.", "Chit Studio — Health Check", MB_OK | MB_ICONWARNING); return; }
     g_scanState = 1; g_scanPct = 4.0f; g_scanAngle = 0.0f; g_scanRunning.store(true);
     SyncHealthButtonsVisibility(); InvalidateRect(hWnd, nullptr, TRUE); SetTimer(hWnd, 2, 16, nullptr);
     fs::path mDir = g_selModsDir, cPath = g_selCfgPath;
@@ -731,7 +731,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             g_hBtnToggle = CreateWindowExA(0, "BUTTON", "Enable / Disable Plugin", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_TOGGLE, nullptr, nullptr);
             g_hConIn = CreateWindowExA(0, "EDIT", "help", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_CON_INPUT, nullptr, nullptr);
             g_hBtnCon = CreateWindowExA(0, "BUTTON", "Run CSSE Command", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_CONSOLE, nullptr, nullptr);
-            g_hLuaInj = CreateWindowExA(0, "EDIT", "ui.showMessage('ChitScript Live!')", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
+            g_hLuaInj = CreateWindowExA(0, "EDIT", "ui.showMessage('ChitStudio Live!')", WS_CHILD | ES_AUTOHSCROLL, 0,0,0,0, hWnd, (HMENU)IDC_LUA_INJECT, nullptr, nullptr);
             g_hBtnInj = CreateWindowExA(0, "BUTTON", "Inject Live Lua", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_INJECT, nullptr, nullptr);
             g_hBtnReload = CreateWindowExA(0, "BUTTON", "Hot-Reload Plugins", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_RELOAD, nullptr, nullptr);
             g_hBtnPing = CreateWindowExA(0, "BUTTON", "Ping CSSE Bridge", WS_CHILD | BS_OWNERDRAW, 0,0,0,0, hWnd, (HMENU)IDC_BTN_PING, nullptr, nullptr);
@@ -864,7 +864,7 @@ return DefWindowProcA(hWnd, msg, wParam, lParam);
     wc.lpszClassName = "ChitScriptNativeGuiClass";
     RegisterClassExA(&wc);
 
-    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "ChitScript v8.0.0 -- Native C++20 OpenMW Studio (Dark IDE)",
+    g_hWnd = CreateWindowExA(0, wc.lpszClassName, "Chit Studio v8.0.0 — OpenMW Modlist Health & ChitScript IDE",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 1040, 740, nullptr, nullptr, hInst, nullptr);
     ShowWindow(g_hWnd, nCmdShow);
     UpdateWindow(g_hWnd);

@@ -18,10 +18,10 @@ if ($userPath -notlike "*$installDir*") {
 }
 $wsh = New-Object -ComObject WScript.Shell
 foreach ($lnkDir in @([Environment]::GetFolderPath("Desktop"), (Join-Path ([Environment]::GetFolderPath("StartMenu")) "Programs"))) {
-    $lnk = $wsh.CreateShortcut((Join-Path $lnkDir "ChitScript Studio.lnk"))
+    $lnk = $wsh.CreateShortcut((Join-Path $lnkDir "Chit Studio.lnk"))
     $lnk.TargetPath = Join-Path $installDir "ChitScript.exe"
     $lnk.WorkingDirectory = $installDir
-    $lnk.Description = "ChitScript Pure C++20 OpenMW Studio & ChitLang Compiler"
+    $lnk.Description = "Chit Studio — Pure C++20 OpenMW Health Check & ChitScript Compiler"
     $lnk.Save()
 }
 Write-Host "[OK] Installed $($rel.tag_name) to $installDir (added 'chit' to PATH + Desktop/Start Menu shortcuts)" -ForegroundColor Green
