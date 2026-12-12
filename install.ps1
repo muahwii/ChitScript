@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 $repo = "muahwii/ChitScript-ChitLang"
 $installDir = Join-Path $env:LOCALAPPDATA "Programs\ChitScript"
 Write-Host "Fetching latest ChitScript release from GitHub..." -ForegroundColor Cyan
-$rel = Invoke-RestMethod -Uri "https://github.com" -Headers @{ "User-Agent" = "ChitScript-Installer" }
+$rel = Invoke-RestMethod -Uri "https://https://github.com" -Headers @{ "User-Agent" = "ChitScript-Installer" }
 $asset = $rel.assets | Where-Object { $_.name -like "ChitScript-*-win64.zip" } | Select-Object -First 1
 if (-not $asset) { throw "No win64 release archive found on $repo" }
 $tmpZip = Join-Path $env:TEMP $asset.name

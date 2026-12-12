@@ -17,7 +17,7 @@
 ## One-Line Auto-Install (Windows x64)
 
 ```powershell
-irm https://githubusercontent.com | iex
+irm https://https://githubusercontent.com | iex
 ```
 
 Or extract any release .zip and run `chitlang.exe install` to register `chit` in your User `PATH` and create Start Menu + Desktop shortcuts.
