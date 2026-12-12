@@ -199,6 +199,90 @@ static fs::path ResolveChitExe() {
     return "chitlang.exe";
 }
 
+struct DetectedProfile { std::string label; fs::path modsDir, cfgPath; };
+static std::vector<DetectedProfile> EnumerateOpenMWProfiles() {
+    std::vector<DetectedProfile> list;
+    for (const auto& r : { R"(C:\Modlists)", R"(C:\Games)", R"(D:\Modlists)", R"(D:\Games)" }) {
+        if (!fs::exists(r) || !fs::is_directory(r)) continue;
+        for (const auto& e : fs::directory_iterator(r, fs::directory_options::skip_permission_denied)) {
+            if (!e.is_directory() || !fs::exists(e.path() / "mods") || !fs::exists(e.path() / "profiles")) continue;
+            for (const auto& p : fs::directory_iterator(e.path() / "profiles", fs::directory_options::skip_permission_denied)) {
+                if (fs::exists(p.path() / "openmw.cfg")) list.push_back({ e.path().filename().string() + " [" + p.path().filename().string() + "]", e.path() / "mods", p.path() / "openmw.cfg" });
+            }
+        }
+    }
+    if (const char* up = std::getenv("USERPROFILE")) {
+        fs::path docCfg = fs::path(up) / "Documents" / "My Games" / "OpenMW" / "openmw.cfg";
+        if (fs::exists(docCfg)) list.push_back({ "Standard OpenMW (My Games\\OpenMW)", fs::path(R"(C:\OpenMW 0.51.0)"), docCfg });
+    }
+    if (fs::exists(R"(C:\OpenMW 0.51.0\openmw.cfg)")) list.push_back({ "Portable OpenMW 0.51.0", fs::path(R"(C:\OpenMW 0.51.0)"), fs::path(R"(C:\OpenMW 0.51.0\openmw.cfg)") });
+    return list;
+}
+static std::string RunDoctorProcess(const fs::path& modsDir, const fs::path& cfgPath, const std::string& flags) {
+    fs::path exe = ResolveChitExe(), rep = exe.parent_path() / "CHITSCRIPT_DOCTOR_REPORT.md";
+    std::string cmd = "\"" + exe.string() + "\" doctor \"" + modsDir.string() + "\" \"" + cfgPath.string() + "\" \"" + rep.string() + "\"" + flags;
+    AppendLog("> " + cmd);
+    SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE }; HANDLE hR = nullptr, hW = nullptr;
+    if (!CreatePipe(&hR, &hW, &sa, 0)) return "";
+    SetHandleInformation(hR, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOA si{}; si.cb = sizeof(si); si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW; si.wShowWindow = SW_HIDE; si.hStdOutput = hW; si.hStdError = hW;
+    PROCESS_INFORMATION pi{}; std::vector<char> cb(cmd.begin(), cmd.end()); cb.push_back('\0'); std::string out;
+    if (CreateProcessA(nullptr, cb.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        CloseHandle(hW); char buf[512]; DWORD n = 0;
+        while (ReadFile(hR, buf, sizeof(buf) - 1, &n, nullptr) && n > 0) { buf[n] = '\0'; out += buf; }
+        WaitForSingleObject(pi.hProcess, 30000); CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+        if (!out.empty()) AppendLog(out);
+    } else CloseHandle(hW);
+    CloseHandle(hR); return out;
+}
+struct HealthWizardState { std::vector<DetectedProfile> profiles; HWND hCombo = nullptr, hLbl = nullptr; fs::path cMods, cCfg; bool useCustom = false, done = false; };
+static LRESULT CALLBACK HealthWizardProc(HWND hDlg, UINT msg, WPARAM wp, LPARAM lp) {
+    auto* st = reinterpret_cast<HealthWizardState*>(GetWindowLongPtrA(hDlg, GWLP_USERDATA));
+    if (msg == WM_CREATE) {
+        st = reinterpret_cast<HealthWizardState*>(reinterpret_cast<CREATESTRUCTA*>(lp)->lpCreateParams);
+        SetWindowLongPtrA(hDlg, GWLP_USERDATA, (LONG_PTR)st);
+        CreateWindowExA(0, "STATIC", "Select OpenMW / MO2 / Wabbajack Modlist:", WS_CHILD | WS_VISIBLE, 14, 12, 480, 18, hDlg, nullptr, nullptr, nullptr);
+        st->hCombo = CreateWindowExA(0, "COMBOBOX", "", WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL, 14, 34, 386, 180, hDlg, (HMENU)2001, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Browse...", WS_CHILD | WS_VISIBLE, 408, 33, 88, 25, hDlg, (HMENU)2002, nullptr, nullptr);
+        st->hLbl = CreateWindowExA(0, "STATIC", "", WS_CHILD | WS_VISIBLE | SS_PATHELLIPSIS, 14, 66, 482, 34, hDlg, nullptr, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Quick Health Scan (0.2s)", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON, 14, 112, 166, 32, hDlg, (HMENU)2003, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Scan && Auto-Fix (--fix)", WS_CHILD | WS_VISIBLE, 188, 112, 166, 32, hDlg, (HMENU)2004, nullptr, nullptr);
+        CreateWindowExA(0, "BUTTON", "Deep Full Re-Scan", WS_CHILD | WS_VISIBLE, 362, 112, 134, 32, hDlg, (HMENU)2005, nullptr, nullptr);
+        for (const auto& p : st->profiles) SendMessageA(st->hCombo, CB_ADDSTRING, 0, (LPARAM)p.label.c_str());
+        if (!st->profiles.empty()) { SendMessageA(st->hCombo, CB_SETCURSEL, 0, 0); SetWindowTextA(st->hLbl, ("Mods: " + st->profiles[0].modsDir.string() + "\nConfig: " + st->profiles[0].cfgPath.string()).c_str()); }
+        else SetWindowTextA(st->hLbl, "Click Browse... to select openmw.cfg");
+        return 0;
+    } else if (msg == WM_COMMAND && st) {
+        int id = LOWORD(wp);
+        if (id == 2001 && HIWORD(wp) == CBN_SELCHANGE) {
+            int i = (int)SendMessageA(st->hCombo, CB_GETCURSEL, 0, 0);
+            if (i >= 0 && i < (int)st->profiles.size()) { st->useCustom = false; SetWindowTextA(st->hLbl, ("Mods: " + st->profiles[i].modsDir.string() + "\nConfig: " + st->profiles[i].cfgPath.string()).c_str()); }
+        } else if (id == 2002) {
+            char fb[MAX_PATH]{}; OPENFILENAMEA ofn{}; ofn.lStructSize = sizeof(ofn); ofn.hwndOwner = hDlg; ofn.lpstrFilter = "openmw.cfg\0openmw.cfg\0All\0*.*\0"; ofn.lpstrFile = fb; ofn.nMaxFile = MAX_PATH; ofn.Flags = OFN_FILEMUSTEXIST;
+            if (GetOpenFileNameA(&ofn)) { st->cCfg = fs::path(fb); fs::path m = st->cCfg.parent_path().parent_path().parent_path() / "mods"; st->cMods = fs::exists(m) ? m : st->cCfg.parent_path(); st->useCustom = true; SetWindowTextA(st->hLbl, ("Mods: " + st->cMods.string() + "\nConfig: " + st->cCfg.string()).c_str()); }
+        } else if (id == 2003 || id == 2004 || id == 2005) {
+            fs::path mD, cF;
+            if (st->useCustom) { mD = st->cMods; cF = st->cCfg; }
+            else { int i = (int)SendMessageA(st->hCombo, CB_GETCURSEL, 0, 0); if (i >= 0 && i < (int)st->profiles.size()) { mD = st->profiles[i].modsDir; cF = st->profiles[i].cfgPath; } }
+            if (!cF.empty()) {
+                std::string out = RunDoctorProcess(mD, cF, (id == 2004) ? " --fix" : ((id == 2005) ? " --full" : ""));
+                size_t sp = out.rfind("[DOCTOR] Scanned");
+                MessageBoxA(hDlg, (sp != std::string::npos ? out.substr(sp) : "Scan complete. See Output Log & CHITSCRIPT_DOCTOR_REPORT.md.").c_str(), "ChitScript Modlist Health Check", MB_OK | MB_ICONINFORMATION);
+                st->done = true; DestroyWindow(hDlg);
+            }
+        }
+    } else if (msg == WM_CLOSE) { if (st) st->done = true; DestroyWindow(hDlg); return 0; }
+    return DefWindowProcA(hDlg, msg, wp, lp);
+}
+static void ShowModlistHealthWizard(HWND parent) {
+    WNDCLASSA wc{}; wc.lpfnWndProc = HealthWizardProc; wc.hInstance = GetModuleHandleA(nullptr); wc.lpszClassName = "ChitHealthWizardDlg"; wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
+    RegisterClassA(&wc); HealthWizardState st; st.profiles = EnumerateOpenMWProfiles();
+    RECT rc{}; GetWindowRect(parent, &rc); int w = 520, h = 195;
+    EnableWindow(parent, FALSE);
+    CreateWindowExA(WS_EX_DLGMODALFRAME, "ChitHealthWizardDlg", "ChitScript - One-Click Modlist Health Check", WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_VISIBLE, rc.left + ((rc.right - rc.left) - w) / 2, rc.top + ((rc.bottom - rc.top) - h) / 2, w, h, parent, nullptr, wc.hInstance, &st);
+    MSG msg{}; while (!st.done && GetMessageA(&msg, nullptr, 0, 0)) { TranslateMessage(&msg); DispatchMessageA(&msg); }
+    EnableWindow(parent, TRUE); SetForegroundWindow(parent);
+}
 static void RunChitCommand(const std::string& subcmd, bool reloadAfter = false) {
     if (subcmd != "doctor" && !SaveEditorToFile()) return;
     fs::path exe = ResolveChitExe();
@@ -475,7 +559,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             SendMessageA(g_hBtnAutofix, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             g_hCfg       = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_CFG_EDIT, nullptr, nullptr);
             g_hOmwLog    = CreateWindowExA(WS_EX_CLIENTEDGE, "EDIT", "", WS_CHILD | WS_VSCROLL | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY, 0, 0, 0, 0, hWnd, (HMENU)IDC_OMWLOG_EDIT, nullptr, nullptr);
-            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitLang v7.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
+            g_hStatus    = CreateWindowExA(0, "STATIC", "  ChitScript v8.0.0 Ready", WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE, 0, 0, 0, 0, hWnd, (HMENU)IDC_STATUS_BAR, nullptr, nullptr);
             g_origCodeProc = (WNDPROC)SetWindowLongPtrA(g_hCode, GWLP_WNDPROC, (LONG_PTR)CodeEditSubProc);
             SendMessageA(g_hBtnPack, WM_SETFONT, (WPARAM)g_hUiFont, TRUE);
             SendMessageA(g_hCfg, WM_SETFONT, (WPARAM)g_hCodeFont, TRUE);
@@ -565,7 +649,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
             else if (id == IDC_BTN_LINT) RunChitCommand("lint");
             else if (id == IDC_BTN_AUDIT) RunChitCommand("audit");
             else if (id == IDC_BTN_EMIT) RunChitCommand("emit");
-            else if (id == IDC_BTN_DOCTOR) RunChitCommand("doctor");
+            else if (id == IDC_BTN_DOCTOR) ShowModlistHealthWizard(hWnd);
             else if (id == IDC_BTN_PACK) RunChitCommand("pack");
             else if (id == IDC_BTN_AUTOFIX) RunChitCommand("autofix");
             else if (id == IDC_BTN_RELOAD) { SendOpenMWPluginCmd("reload_all", "now"); RefreshCssePluginList(); }
